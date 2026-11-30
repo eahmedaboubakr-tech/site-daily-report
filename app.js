@@ -67,9 +67,10 @@ function headerEls(slide) {
   const st = S.settings, logos = st.logos.filter(Boolean);
   const els = [];
   const showHead = !(st.coverOnly && !slide.cover);
+  const hideL = !!(slide.cover && st.hideCoverLogos);
   { const wm = wmS(); if (wm.img && wm.on) { const ww = W * wm.size / 100, wh = Math.min(Hc() * 0.8, ww * 1.2); els.push(I((W - ww) / 2, (Hc() - wh) / 2, ww, wh, wm.img, { fit: 'contain', opacity: wm.op / 100 })); } }
   const hs = hdrS(); if (showHead) els.push(R(0, 0, W, 134, { fill: hs.bar.on ? hs.bar.c : '' }));
-  if (!showHead) { } else if (logos.length) {
+  if (!showHead || hideL) { } else if (logos.length) {
     const fill = st.logoFill !== false, n = logos.length, gap = fill ? 16 : 14, sw = fill ? (W - 40 - gap * (n - 1)) / n : Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
     let x0 = (W - tot) / 2;
     st.logos.forEach((l, i) => { if (!l) return; const x = x0 + (n - 1 - i) * (sw + gap); const k = fill ? 100 : ((st.logoScale || [])[i] || 100); els.push(scaleEl(R(x, 18, sw, 98, { fill: hs.tile.on ? hs.tile.c : '', r: 14 }), k)); els.push(scaleEl(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' }), k)); });
@@ -573,6 +574,7 @@ function renderEditor() {
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
    <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
+   <label><input type="checkbox" ${st.hideCoverLogos ? '' : 'checked'} onchange="upd('settings.hideCoverLogos',!this.checked)"> إظهار الشعارات في صفحة الغلاف (الصفحة الأولى)</label>
    <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
    <div class="card"><b>ألوان شريط الشعارات</b>
     <div class="row"><label>خلفية الشريط</label><input type="color" value="${hdrS().bar.c}" oninput="hdrS().bar.c=this.value;hdrS().bar.on=true;save();renderPreview()"><label><input type="checkbox" ${hdrS().bar.on ? '' : 'checked'} onchange="hdrS().bar.on=!this.checked;save();renderAll()"> بدون لون (شفاف)</label></div>
@@ -937,8 +939,11 @@ async function exportDOCX_() {
     const d = cv.toDataURL('image/png');
     wmr.push(new D.ImageRun({ type: 'png', data: bytes(d), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) }, floating: { horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, align: D.HorizontalPositionAlign.CENTER }, verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, align: D.VerticalPositionAlign.CENTER }, behindDocument: true, allowOverlap: true, wrap: { type: D.TextWrappingType.NONE } } }));
   } catch (e) { console.warn('wm', e); } }
+  const barShade = hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined;
+  const headerNoLogo = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: barShade, spacing: { before: 60, after: 300 }, children: wmr.slice() })] });
   const header = new D.Header({ children: hdrTable ? [hdrTable, new D.Paragraph({ children: wmr, spacing: { before: 0, after: 0 } })] : [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined, spacing: { before: 60, after: 60 }, children: hr.concat(wmr) })] });
-  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: Math.round(mgS().t * 56.7), bottom: Math.round(mgS().b * 56.7), left: Math.round(mgS().l * 56.7), right: Math.round(mgS().r * 56.7), header: 300, footer: 300 } } }, headers: { default: header }, footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, bidirectional: true, children: pnOn() ? [new D.TextRun({ rightToLeft: true, children: ['صفحة ', D.PageNumber.CURRENT, ' من ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] }) }, children: ch }] });
+  const footerW = new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, bidirectional: true, children: pnOn() ? [new D.TextRun({ rightToLeft: true, children: ['صفحة ', D.PageNumber.CURRENT, ' من ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] });
+  const doc = new D.Document({ sections: [{ properties: { titlePage: !!(st.hideCoverLogos || st.coverOnly), page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: Math.round(mgS().t * 56.7), bottom: Math.round(mgS().b * 56.7), left: Math.round(mgS().l * 56.7), right: Math.round(mgS().r * 56.7), header: 300, footer: 300 } } }, headers: { default: st.coverOnly ? headerNoLogo : header, first: st.hideCoverLogos ? headerNoLogo : header }, footers: { default: footerW, first: footerW }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
