@@ -148,7 +148,21 @@ function onePageSheet() {
 }
 
 /* ---------- exact Excel grid (snapshot of the imported sheet) ---------- */
-function buildGrid(ws, wb) {
+async function xlsxFonts(buf, sheetName) { // per-cell font size (pt) and bold, read from the raw xlsx styles
+  const out = {}; try {
+    if (!(await ensureLib('JSZip'))) return out;
+    const zip = await JSZip.loadAsync(buf), rd = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+    const wbx = await rd('xl/workbook.xml'), rels = await rd('xl/_rels/workbook.xml.rels'), st = await rd('xl/styles.xml'); if (!wbx || !rels || !st) return out;
+    const sh = [...wbx.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === sheetName); if (!sh) return out;
+    const rid = sh.getAttribute('r:id'), rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === rid); if (!rel) return out;
+    let tg = rel.getAttribute('Target'); tg = tg.startsWith('/') ? tg.slice(1) : 'xl/' + tg;
+    const sx = await rd(tg); if (!sx) return out;
+    const fonts = [...st.getElementsByTagName('fonts')[0].getElementsByTagName('font')].map(f => { const z = f.getElementsByTagName('sz')[0]; return { sz: z ? +z.getAttribute('val') : 11, b: !!f.getElementsByTagName('b')[0] && f.getElementsByTagName('b')[0].getAttribute('val') !== '0' }; });
+    const xfs = [...st.getElementsByTagName('cellXfs')[0].getElementsByTagName('xf')].map(x => fonts[+x.getAttribute('fontId') || 0] || { sz: 11, b: false });
+    [...sx.getElementsByTagName('c')].forEach(c => { const i = +c.getAttribute('s'); if (xfs[i]) out[c.getAttribute('r')] = xfs[i]; });
+  } catch (e) { console.warn('fonts', e); } return out;
+}
+function buildGrid(ws, wb, fonts) {
   const rg = XLSX.utils.decode_range(ws['!ref']); let r0 = 1e9, r1 = -1, c0 = 1e9, c1 = -1;
   for (let r = rg.s.r; r <= rg.e.r; r++) for (let c = rg.s.c; c <= rg.e.c; c++) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && x.v != null && String(x.v).trim() !== '') { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); } }
   if (r1 < 0) return null;
@@ -163,12 +177,38 @@ function buildGrid(ws, wb) {
     if (covered[r + ',' + c]) continue; const x = ws[XLSX.utils.encode_cell({ r, c })]; const sp = span[r + ',' + c] || [1, 1];
     let t = x && x.v != null ? (x.w != null ? String(x.w) : String(x.v)) : ''; if (x && x.f && /^TODAY\(/i.test(x.f)) t = '\u0001DATE'; t = t.replace(/\s+/g, ' ').trim();
     const fill = fillOf(x && x.s); if (!t && !fill && sp[0] === 1 && sp[1] === 1) continue;
-    cells.push({ r: r - r0, c: c - c0, rs: sp[0], cs: sp[1], t, fill });
+    const fo = fonts && fonts[XLSX.utils.encode_cell({ r, c })]; const ff = x && x.f && !/^TODAY\(/i.test(x.f) ? String(x.f) : ''; cells.push({ r: r - r0, c: c - c0, rs: sp[0], cs: sp[1], t, fill, f: ff, fs: fo && t ? fo.sz * 4 / 3 : 0, b: fo ? fo.b : undefined });
   }
   const v = wb.Workbook && wb.Workbook.Views && wb.Workbook.Views[0];
-  return { nr: r1 - r0 + 1, nc: c1 - c0 + 1, colw, rowh, rtl: v ? !!v.RTL : true, cells };
+  return { r0, c0, nr: r1 - r0 + 1, nc: c1 - c0 + 1, colw, rowh, rtl: v ? !!v.RTL : true, cells };
 }
 const useGrid = () => !!(S.settings.onePage && S.manpower.grid && S.manpower.grid.cells && !S.settings.simple);
+/* formulas of the imported sheet (SUM, + - * /, cell refs and ranges), so totals follow hand edits */
+function recalcGrid() {
+  const g = S.manpower.grid; if (!g || !g.cells) return; const at = {}; g.cells.forEach(c => { at[c.r + ',' + c.c] = c; });
+  const memo = {}, busy = {};
+  const colN = L => L.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  const ref = a => { const m = /^([A-Z]+)(\d+)$/.exec(a); return [+m[2] - 1 - g.r0, colN(m[1]) - g.c0]; };
+  const val = (r, c) => { const k = r + ',' + c, cell = at[k]; if (!cell) return 0; if (!cell.f) return parseFloat(String(cell.t).replace(/[^\d.\-]/g, '')) || 0; if (k in memo) return memo[k]; if (busy[k]) return 0; busy[k] = 1; const v = calc(cell.f); busy[k] = 0; memo[k] = v; cell.t = Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100); return v; };
+  const rng = (a, b) => { const [r1, c1] = ref(a), [r2, c2] = ref(b); let t = 0; for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) t += val(r, c); return t; };
+  function calc(f) {
+    const tk = f.replace(/\$/g, '').toUpperCase().match(/[A-Z]+\d+(?::[A-Z]+\d+)?|[A-Z]+|\d+\.?\d*|[()+\-*\/,]/g) || []; let p = 0;
+    const ex = () => { let v = tm(); while (tk[p] === '+' || tk[p] === '-') { const o = tk[p++]; const w = tm(); v = o === '+' ? v + w : v - w; } return v; };
+    const tm = () => { let v = fc(); while (tk[p] === '*' || tk[p] === '/') { const o = tk[p++]; const w = fc(); v = o === '*' ? v * w : (w ? v / w : 0); } return v; };
+    const fc = () => { const t = tk[p++]; if (t === undefined) return 0; if (t === '-') return -fc(); if (t === '(') { const v = ex(); p++; return v; }
+      if (/^\d/.test(t)) return parseFloat(t); if (/^[A-Z]+\d+:/.test(t)) { const [a, b] = t.split(':'); return rng(a, b); } if (/^[A-Z]+\d+$/.test(t)) { const [r, c] = ref(t); return val(r, c); }
+      if (t === 'SUM' && tk[p] === '(') { p++; let v = 0; while (tk[p] !== ')' && p < tk.length) { if (tk[p] === ',') { p++; continue; } v += ex(); } p++; return v; } return 0; };
+    return ex();
+  }
+  g.cells.forEach(c => { if (c.f) val(c.r, c.c); });
+}
+let EDIT_ON = false;
+function editCell(i) {
+  const g = S.manpower.grid, c = g && g.cells[i]; if (!c) return;
+  if (c.f) return toast('هذه الخلية محسوبة تلقائياً من الأرقام');
+  const cur = c.t === '\u0001DATE' ? gridText(c.t) : c.t; const v = prompt('قيمة الخلية:', cur); if (v === null) return;
+  c.t = String(v).trim(); recalcGrid(); save(); renderAll();
+}
 function gridText(t) { if (t !== '\u0001DATE') return t; const [y, m, d] = (S.settings.date || '').split('-'); return d ? d + '/' + m + '/' + y : ''; }
 function fitFs(t, w, h, cap) { // font size in sheet px so that wrapped text fits the cell
   if (!t) return 10; let fs = Math.max(8, cap);
@@ -183,15 +223,15 @@ function fitFs(t, w, h, cap) { // font size in sheet px so that wrapped text fit
 function gridLayout() { // pure geometry in sheet px
   const g = S.manpower.grid, cum = [0]; g.colw.forEach(w => cum.push(cum[cum.length - 1] + w)); const rc = [0]; g.rowh.forEach(h => rc.push(rc.at(-1) + h));
   const Wn = cum.at(-1), Hn = rc.at(-1);
-  return g.cells.map(c => { const w = cum[Math.min(g.nc, c.c + c.cs)] - cum[c.c], h = rc[Math.min(g.nr, c.r + c.rs)] - rc[c.r]; const left = g.rtl ? Wn - cum[c.c] - w : cum[c.c]; const t = gridText(c.t); const big = c.fill && !/^#(f2f2f2|ffffff|fff)$/i.test(c.fill); const fs = fitFs(t, w, h, Math.min(h * 0.3, c.cs > 3 ? 110 : 60)); return { x: left, y: rc[c.r], w, h, t, fill: c.fill, bold: !!big || c.cs > 1, fs }; }).concat([{ Wn, Hn, meta: true }]);
+  return g.cells.map(c => { const w = cum[Math.min(g.nc, c.c + c.cs)] - cum[c.c], h = rc[Math.min(g.nr, c.r + c.rs)] - rc[c.r]; const left = g.rtl ? Wn - cum[c.c] - w : cum[c.c]; const t = gridText(c.t); const big = c.fill && !/^#(f2f2f2|ffffff|fff)$/i.test(c.fill); const mul = ((S.settings.sheet || {}).font || 100) / 100; const fs = fitFs(t, w, h, (c.fs ? c.fs : Math.min(h * 0.3, c.cs > 3 ? 110 : 60)) * mul); return { x: left, y: rc[c.r], w, h, t, fill: c.fill, bold: c.b !== undefined ? c.b : (!!big || c.cs > 1), fs }; }).concat([{ Wn, Hn, meta: true }]);
 }
 function gridSheet(land) {
   const s = { els: [], grid: true }, sh = S.settings.sheet || {}, L = gridLayout(), meta = L.pop();
-  const top = land ? 112 : 150, availH = (land ? W - 112 - 16 : Hc() - 175) - (pnOn() ? 34 : 0), availW = land ? Hc() - 40 : 1020, cx = land ? Hc() / 2 : W / 2;
+  const top = land ? 108 : 142, availH = (land ? W - 112 - 12 : Hc() - 160) - (pnOn() ? 34 : 0), availW = land ? Hc() - 24 : 1056, cx = land ? Hc() / 2 : W / 2;
   const kb = Math.min(availW / meta.Wn, availH / meta.Hn), us = (sh.scale || 100) / 100;
   const kx = kb * us * (sh.wItem || 100) / 100, ky = kb * us * (sh.rowH || 100) / 100, kt = Math.min(kx, ky);
   const x0 = cx - meta.Wn * kx / 2 + (sh.dx || 0), y0 = top + (sh.dy || 0);
-  L.forEach(c => { s.els.push(Object.assign(R(x0 + c.x * kx, y0 + c.y * ky, c.w * kx, c.h * ky, { fill: c.fill || '#ffffff', line: '#7d7468' }), { g: 1 })); if (c.t) s.els.push(Object.assign(T(x0 + c.x * kx + 1, y0 + c.y * ky, c.w * kx - 2, c.h * ky, c.t, { size: 6, bold: c.bold }), { g: 1, size: Math.max(3, c.fs * kt * ((S.settings.fontScale || 100) / 100)) })); });
+  L.forEach((c, ci) => { s.els.push(Object.assign(R(x0 + c.x * kx, y0 + c.y * ky, c.w * kx, c.h * ky, { fill: c.fill || '#ffffff', line: '#7d7468' }), { g: 1, ci })); if (c.t) s.els.push(Object.assign(T(x0 + c.x * kx + 1, y0 + c.y * ky, c.w * kx - 2, c.h * ky, c.t, { size: 6, bold: c.bold }), { g: 1, ci, size: Math.max(3, c.fs * kt * ((S.settings.fontScale || 100) / 100)) })); });
   if (!land) headerEls(s); return s;
 }
 function tablePages(t) {
@@ -217,10 +257,11 @@ const pgKey = () => PG[S.settings.page] ? S.settings.page : 'a4';
 const Hc = () => pgKey() === 'tpl' ? H : Math.round(W * PG[pgKey()][1] / PG[pgKey()][0]);
 const ipp = () => PG[pgKey()][0] / W; // inches per canvas px
 const pgW = () => isLand() ? Hc() : W, pgH = () => isLand() ? W : Hc();
+const staffOn = () => S.settings.staffPage === undefined ? !useGrid() : !!S.settings.staffPage;
 const pnOn = () => S.settings.pageNums !== false;
 function buildSlides() {
   const out = buildSlides0(); if (!pnOn()) return out;
-  out.forEach((sl, i) => { sl.els.push(T(pgW() / 2 - 80, pgH() - 46, 160, 34, String(i + 1) + ' / ' + out.length, { size: 20, color: '#666', bold: false })); });
+  out.forEach((sl, i) => { sl.els.push(T(pgW() / 2 - 80, pgH() - 46, 160, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false })); });
   return out;
 }
 function buildSlides0() {
@@ -255,7 +296,7 @@ function buildSlidesP() {
   const mp = S.manpower;
   if (st.onePage && ((mp.labor || []).length || (mp.staff || []).length)) out.push(useGrid() ? gridSheet() : onePageSheet());
   else mpTables().forEach(t => tablePages(t).forEach(sl => out.push(sl)));
-  if (mp.rows.length) {
+  if (mp.rows.length && staffOn()) {
     const rowsPer = 17, pages = Math.max(1, Math.ceil(mp.rows.length / rowsPer));
     for (let p = 0; p < pages; p++) {
       const s = { els: [] };
@@ -355,6 +396,7 @@ function buildSlidesP() {
 /* ---------- HTML renderer ---------- */
 function renderEl(e) {
   const d = document.createElement('div'); d.className = 'e'; const s = d.style;
+  if (e.ci != null) { d.style.cursor = 'pointer'; d.title = 'اضغط لتعديل القيمة'; d.onclick = () => editCell(e.ci); }
   s.left = e.x + 'px'; s.top = e.y + 'px'; s.width = e.w + 'px'; s.height = e.h + 'px';
   if (e.t === 'rect') { if (e.fill) s.background = e.fill; if (e.line) s.border = '1.5px solid ' + e.line; if (e.r) s.borderRadius = e.r + 'px'; s.boxSizing = 'border-box'; }
   else if (e.t === 'text') { d.classList.add('t'); s.fontSize = e.size + 'px'; s.color = e.color; s.fontWeight = e.bold ? 700 : 400; s.justifyContent = e.align === 'center' ? 'center' : (e.align === 'left' ? 'flex-start' : 'flex-end'); s.alignItems = 'center'; s.textAlign = e.align; d.textContent = e.text; if (e.align === 'right') s.justifyContent = 'flex-start'; }
@@ -489,7 +531,7 @@ function renderEditor() {
    <p class="hint">الشعارات واسم المشروع تتحفظ على جهازك فقط، ولا تتبعت لأي مكان.</p>
    <button class="dark sm" onclick="loadDemo()">تحميل مثال تجريبي</button>`;
   const mp = S.manpower;
-  const s2 = `${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inpC(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
+  const s2 = `<label><input type="checkbox" ${staffOn() ? 'checked' : ''} onchange="upd('settings.staffPage',this.checked);renderAll()"> إظهار صفحة الكادر الفني في التقرير${useGrid() && S.settings.staffPage === undefined ? ' (مخفية افتراضياً لأنها موجودة في شيت Excel)' : ''}</label>${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inpC(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
    <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة فرد / وظيفة</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
    <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>`;
   const mpx = S.manpower, sh = S.settings.sheet || {};
@@ -498,7 +540,7 @@ function renderEditor() {
    <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${S.settings.onePage ? 'checked' : ''} onchange="upd('settings.onePage',this.checked)"> عرض شيت الأعداد (العمالة + الكادر + المعدات + الملخص) في صفحة واحدة</label>
-   ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${S.manpower.grid && !S.settings.simple ? rngU('settings.sheet.wItem', sh.wItem, 60, 160, 'عرض الشيت (تمدد أفقي)', '%') : rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%') + rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%') + rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}${S.manpower.grid ? `<label><input type="checkbox" ${S.settings.simple ? 'checked' : ''} onchange="upd('settings.simple',this.checked);renderAll()"> عرض مبسط (قابل للتعديل) بدل شكل ملف Excel الأصلي</label>` : ''}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
+   ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${S.manpower.grid && !S.settings.simple ? rngU('settings.sheet.font', sh.font || 100, 50, 250, 'حجم خط الشيت (الأقصى، يصغر تلقائياً لو لم يتسع)', '%') + rngU('settings.sheet.wItem', sh.wItem, 60, 160, 'عرض الشيت (تمدد أفقي)', '%') : rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%') + rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%') + rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}${S.manpower.grid ? '<div class="card" style="font-size:12px">لتعديل رقم في الشيت: اضغط على الخلية في المعاينة واكتب القيمة الجديدة. الإجماليات (المحسوبة بمعادلات من ملف Excel) تتحدث تلقائياً.</div>' : ''}${S.manpower.grid ? `<label><input type="checkbox" ${S.settings.simple ? 'checked' : ''} onchange="upd('settings.simple',this.checked);renderAll()"> عرض مبسط (قابل للتعديل) بدل شكل ملف Excel الأصلي</label>` : ''}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
    <b>الكادر الإداري والهندسي</b>` + (mpx.staff || []).map((r, i) => `<div class="row">${inp(`manpower.staff.${i}.role`, r.role, 'التخصص')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.staff.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.staff',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.staff.push({role:'',count:''});save();renderAll()">+ إضافة</button>
    <br><br><b>العمالة</b>` + (mpx.labor || []).map((r, i) => `<div class="card"><div class="row">${inp(`manpower.labor.${i}.item`, r.item, 'البند')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.labor.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.labor',${i})">×</button></div><div class="row">${inpC(`manpower.labor.${i}.contractor`, r.contractor, 'المقاول')}${inp(`manpower.labor.${i}.place`, r.place, 'مكان العمل')}</div></div>`).join('') + `<button class="sm" onclick="S.manpower.labor.push({item:'',contractor:'',count:'',place:''});save();renderAll()">+ إضافة بند عمالة</button>
    <br><br><b>المعدات</b>` + (mpx.equip || []).map((r, i) => `<div class="row">${inp(`manpower.equip.${i}.name`, r.name, 'المعدة')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.equip.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.equip',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.equip.push({name:'',count:''});save();renderAll()">+ إضافة معدة</button>`;
@@ -579,10 +621,10 @@ async function importFile(kind, f) {
   if (!f) return; if (!(await ensureLib('XLSX'))) return toast('تعذر تحميل مكتبة Excel');
   if (kind === 'sheet') {
     try {
-      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellStyles: true }); let res = null, gws = null;
-      for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) { gws = ws; break; } }
+      const abuf = await f.arrayBuffer(); const wb = XLSX.read(abuf, { type: 'array', cellStyles: true }); let res = null, gws = null, gname = '';
+      for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) { gws = ws; gname = nm; break; } }
       if (!res) return toast('ما لقيتش تنسيق العمالة والمعدات في الملف');
-      try { S.manpower.grid = buildGrid(gws, wb); } catch (e) { console.error(e); S.manpower.grid = null; }
+      try { S.manpower.grid = buildGrid(gws, wb, await xlsxFonts(abuf, gname)); recalcGrid(); } catch (e) { console.error(e); S.manpower.grid = null; }
       S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip; S.settings.onePage = true;
       if (res.project && !S.settings.project) S.settings.project = res.project;
       save(); renderAll(); toast('تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة'); openSet.add('sx'); renderEditor();
@@ -708,7 +750,7 @@ async function exportDOCX_() {
   // manpower (imported sheet)
   if (useGrid()) {
     const g = S.manpower.grid, L = gridLayout(), meta = L.pop(), sh = st.sheet || {};
-    const [pw, ph] = docSize(), tw = pw - 1800, uh = ph - 3300;
+    const [pw, ph] = docSize(), tw = pw - 1000, uh = ph - 2700;
     const sc = Math.min(tw / meta.Wn, uh / meta.Hn) * (sh.scale || 100) / 100;
     const cw = g.colw.map(w => Math.max(40, Math.round(w * sc))), tot = cw.reduce((a, b) => a + b, 0);
     const at = {}; g.cells.forEach((c, i) => { at[c.r + ',' + c.c] = [c, L[i]]; });
@@ -761,7 +803,7 @@ async function exportDOCX_() {
   }
   // manpower (simple)
   const mp = S.manpower;
-  if (mp.rows.length) {
+  if (mp.rows.length && staffOn()) {
     ch.push(para('الكادر الفني', { bold: true, size: 36, brk: true }));
     if (mp.image) { const r = await pic(mp.image, 560, 760); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [r] })); }
     else {
@@ -816,7 +858,7 @@ async function exportDOCX_() {
     wmr.push(new D.ImageRun({ type: 'png', data: bytes(d), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) }, floating: { horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, align: D.HorizontalPositionAlign.CENTER }, verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, align: D.VerticalPositionAlign.CENTER }, behindDocument: true, allowOverlap: true, wrap: { type: D.TextWrappingType.NONE } } }));
   } catch (e) { console.warn('wm', e); } }
   const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined, spacing: { before: 60, after: 60 }, children: hr.concat(wmr) })] });
-  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: pnOn() ? [new D.TextRun({ children: [D.PageNumber.CURRENT, ' / ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] }) }, children: ch }] });
+  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: useGrid() ? { top: 900, bottom: 700, left: 500, right: 500 } : { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, bidirectional: true, children: pnOn() ? [new D.TextRun({ rightToLeft: true, children: ['صفحة ', D.PageNumber.CURRENT, ' من ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] }) }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
