@@ -716,6 +716,26 @@ function del(path, i) { path.split('.').reduce((a, k) => a[k], S).splice(i, 1); 
 function mv(path, i, d) { const a = path.split('.').reduce((a, k) => a[k], S); const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); renderAll(); }
 function thumbs(path, arr) { return `<div class="thumbs">${arr.map((p, i) => `<div><img src="${p}"><b onclick="del('${path}',${i})">×</b><span class="mv"><i onclick="mvPhoto('${path}',${i},-1)">▶</i><i onclick="rotPhoto('${path}',${i})" title="تدوير 90°">↻</i><i onclick="mvPhoto('${path}',${i},1)">◀</i></span></div>`).join('')}</div>`; }
 function mvPhoto(path, i, d) { const a = path.split('.').reduce((o, k) => o[k], S), j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); renderAll(); }
+
+/* ---------- collapsible editor lists and cards (v41) ---------- */
+const FOLD = (() => { try { return JSON.parse(localStorage.getItem('dr_fold') || '{}'); } catch (e) { return {}; } })();
+function foldify(ed) {
+  const mk = (head, nodes, key, defOpen, n) => {
+    const d = document.createElement('details'); d.className = 'fold'; const sm = document.createElement('summary'); sm.className = 'foldsum'; const t = head.textContent.trim();
+    sm.innerHTML = '<span></span>'; sm.firstChild.textContent = t + (n ? ' (' + n + ')' : ''); d.appendChild(sm); const body = document.createElement('div'); d.appendChild(body); nodes.forEach(x => body.appendChild(x));
+    d.open = key in FOLD ? !!FOLD[key] : defOpen; sm.addEventListener('click', () => setTimeout(() => { FOLD[key] = d.open ? 1 : 0; try { localStorage.setItem('dr_fold', JSON.stringify(FOLD)); } catch (e) { } }, 0));
+    if (n) { const upd = () => { const ins = [...body.querySelectorAll('input[type=number]')], sum = ins.reduce((a, i) => a + (parseFloat(i.value) || 0), 0), rows = ins.length; sm.firstChild.textContent = t + ' (' + rows + ' صف · المجموع ' + sum + ')'; }; upd(); body.addEventListener('input', upd); }
+    head.replaceWith(d); head.style.display = 'none'; return d;
+  };
+  const owner = el => { const p = el.closest('details[data-id]'); return p ? p.dataset.id : 'x'; };
+  // list headings that sit directly in a section body
+  ed.querySelectorAll('.sec').forEach(sec => {
+    const heads = [...sec.children].filter(c => c.tagName === 'B');
+    heads.forEach(h => { const nodes = []; let x = h.nextSibling; while (x && !(x.nodeType === 1 && x.tagName === 'B')) { const nx = x.nextSibling; if (!(x.nodeType === 1 && x.tagName === 'BR' && !nodes.length)) nodes.push(x); else x.remove(); x = nx; } const n = nodes.filter(z => z.nodeType === 1 && z.querySelector && z.querySelector('input:not([type=checkbox]):not([type=file])') && !z.matches('button')).length; mk(h, nodes, owner(sec) + '|' + h.textContent.trim(), n <= 8, n); });
+  });
+  // cards that start with a heading
+  ed.querySelectorAll('.card').forEach(c => { const h = c.firstElementChild; if (!h || h.tagName !== 'B' || c.children.length < 2 || c.closest('.fold') && false) return; const nodes = []; let x = h.nextSibling; while (x) { const nx = x.nextSibling; nodes.push(x); x = nx; } mk(h, nodes, owner(c) + '|' + h.textContent.trim().slice(0, 40), true, 0); });
+}
 function renderEditor() {
   const st = S.settings, ed = document.getElementById('editor');
   const sec = (id, title, body) => `<details data-id="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="sec">${body}</div></details>`;
@@ -789,7 +809,7 @@ function renderEditor() {
   ed.innerHTML = sec('sp', '٠. إعداد الصفحة (الورقة / الاتجاه / الهوامش)', sP) + sec('s1', '١. بيانات التقرير', s1) + sec('so', 'ترتيب صفحات التقرير', so) + mid + sec('s6', AR(nn++) + '. التقارير المحفوظة', sS) + sec('s7', AR(nn++) + '. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', AR(nn++) + '. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
   refreshSaved();
   ed.scrollTop = edTop;
-  updPageNums(); arFiles(ed);
+  updPageNums(); arFiles(ed); try { foldify(ed); } catch (e) { console.warn(e); }
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
 function arFiles(root) { (root || document).querySelectorAll('input[type=file]').forEach(f => { if (f.dataset.ar || f.style.display === 'none') return; f.dataset.ar = '1'; const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'sm dark'; bt.textContent = f.multiple ? '📁 اختيار ملفات / صور' : '📁 اختيار ملف'; bt.onclick = () => f.click(); f.style.display = 'none'; f.parentNode.insertBefore(bt, f); }); }
