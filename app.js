@@ -6,6 +6,7 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const qtyRows = () => (S.qty || []).filter(r => ['item', 'unit', 'qty', 'total'].some(k => String(r[k] == null ? '' : r[k]).trim() !== ''));
 const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [] });
 let S = blank();
 const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; S.manpower.image = ''; S.settings.sheet = Object.assign({ scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 }, S.settings.sheet); };
@@ -34,6 +35,11 @@ async function saveNow() { clearTimeout(saveT); await saveReport(); toast('تم 
 
 /* ---------- helpers ---------- */
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function say(m, kind, act) { let b = document.getElementById('sayBox'); if (!b) { b = document.createElement('div'); b.id = 'sayBox'; b.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);width:min(94vw,520px);z-index:9999;border-radius:10px;padding:12px 40px 12px 14px;font-size:15px;line-height:1.6;box-shadow:0 6px 24px rgba(0,0,0,.35);direction:rtl;text-align:right;white-space:pre-line;max-height:60vh;overflow:auto'; const x = document.createElement('button'); x.textContent = '×'; x.style.cssText = 'position:absolute;top:6px;left:8px;border:0;background:transparent;font-size:22px;cursor:pointer;color:inherit'; x.onclick = () => { b.style.display = 'none'; }; b.appendChild(x); const tx = document.createElement('div'); tx.id = 'sayTx'; b.appendChild(tx); document.body.appendChild(b); }
+  b.style.display = 'block'; b.style.background = kind === 'err' ? '#b3261e' : kind === 'ok' ? '#1b6e3a' : '#222'; b.style.color = '#fff'; document.getElementById('sayTx').textContent = m; { const old = document.getElementById('sayAct'); if (old) old.remove(); if (act) { const a = document.createElement('button'); a.id = 'sayAct'; a.textContent = act[0]; a.style.cssText = 'margin-top:8px;padding:6px 12px;border:0;border-radius:6px;background:#fff;color:#222;font-size:14px;cursor:pointer'; a.onclick = () => { b.style.display = 'none'; act[1](); }; document.getElementById('sayTx').after(a); } } clearTimeout(say.t); if (kind === 'ok') say.t = setTimeout(() => { b.style.display = 'none'; }, 15000); }
+window.addEventListener('error', e => { if (e && e.message && !/ResizeObserver/.test(e.message)) say('حدث خطأ غير متوقع: ' + e.message, 'err'); });
+window.addEventListener('unhandledrejection', e => say('تعذر إتمام العملية: ' + ((e.reason && e.reason.message) || e.reason || ''), 'err'));
+async function pick(inp, fn) { const f = inp.files && inp.files[0]; if (!f) { return say('لم يتم اختيار ملف', 'err'); } say('تم اختيار الملف: ' + f.name + ' (' + Math.round(f.size / 1024) + ' KB) ... جاري القراءة'); let g; try { g = new File([await f.arrayBuffer()], f.name, { type: f.type }); } catch (e) { inp.value = ''; return say('تعذر قراءة الملف من الجهاز. جرّب نسخه إلى ذاكرة الهاتف ثم اختياره مرة أخرى.', 'err'); } inp.value = ''; try { await fn(g); } catch (e) { console.error(e); say('فشلت العملية: ' + (e && e.message || e), 'err'); } }
 function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3200); }
 function fmtDate(s) {
   if (!s) return '';
@@ -375,8 +381,8 @@ function buildSlidesP() {
     }
   }
   // quantities
-  if ((S.qty || []).length) {
-    const rowsPer = 17, pages = Math.ceil(S.qty.length / rowsPer);
+  if (qtyRows().length) {
+    const rowsPer = 17, QR = qtyRows(), pages = Math.ceil(QR.length / rowsPer);
     for (let p = 0; p < pages; p++) {
       const s = { els: [] };
       s.els.push(T(20, 160, W - 40, 90, 'الكميات المنفذة', { size: 44, bold: true }));
@@ -384,7 +390,7 @@ function buildSlidesP() {
       const rh = 62; let y = 280;
       const draw = (cells, fill, bold, color) => { let x = 30 + 1020; cols.forEach((c, i) => { x -= c[1]; tableCell(s.els, x, y, c[1], rh, cells[i], { fill, text: { bold, color: color || '#222', size: 24 } }); }); y += rh; };
       draw(cols.map(c => c[0]), COL.dark, true, '#fff');
-      S.qty.slice(p * rowsPer, (p + 1) * rowsPer).forEach((r, i) => draw([String(p * rowsPer + i + 1), r.item || '', r.unit || '', String(r.qty == null ? '' : r.qty), String(r.total == null ? '' : r.total)], i % 2 ? COL.grey : '#fff', false));
+      QR.slice(p * rowsPer, (p + 1) * rowsPer).forEach((r, i) => draw([String(p * rowsPer + i + 1), r.item || '', r.unit || '', String(r.qty == null ? '' : r.qty), String(r.total == null ? '' : r.total)], i % 2 ? COL.grey : '#fff', false));
       headerEls(s); out.push(s);
     }
   }
@@ -489,10 +495,10 @@ function fitSlides() {
 window.addEventListener('resize', fitSlides);
 
 
-const LIBS = { PptxGenJS: ['https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js', 'https://unpkg.com/pptxgenjs@4.0.1/dist/pptxgen.bundle.js', 'https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.bundle.js'], docx: ['https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js', 'https://unpkg.com/docx@9.0.2/build/index.umd.js'], XLSX: ['https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', 'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'] };
+const LIBS = { JSZip: ['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'https://unpkg.com/jszip@3.10.1/dist/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'], PptxGenJS: ['https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js', 'https://unpkg.com/pptxgenjs@4.0.1/dist/pptxgen.bundle.js', 'https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.bundle.js'], docx: ['https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js', 'https://unpkg.com/docx@9.0.2/build/index.umd.js'], XLSX: ['https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', 'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'] };
 async function ensureLib(n) {
   if (typeof window[n] !== 'undefined') return true;
-  for (const u of LIBS[n]) {
+  for (const u of (LIBS[n] || [])) {
     try { await new Promise((res, rej) => { const el = document.createElement('script'); el.src = u; el.onload = res; el.onerror = rej; document.head.appendChild(el); }); if (typeof window[n] !== 'undefined') return true; } catch (e) { }
   }
   return false;
@@ -639,17 +645,17 @@ function renderEditor() {
   const mp = S.manpower;
   const s2 = `<label><input type="checkbox" ${staffOn() ? 'checked' : ''} onchange="upd('settings.staffPage',this.checked);renderAll()"> إظهار صفحة الكادر الفني في التقرير${useGrid() && S.settings.staffPage === undefined ? ' (مخفية افتراضياً لأنها موجودة في شيت Excel)' : ''}</label>${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inpC(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
    <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة فرد / وظيفة</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
-   <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>`;
+   <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="pick(this,f=>importFile('mp',f))"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>`;
   const mpx = S.manpower, sh = S.settings.sheet || {};
   const sX = `<div class="row"><button onclick="document.getElementById('xf').click()">استيراد تلقائي (تنسيق تقرير العمالة والمعدات)</button></div><input id="xf" type="file" accept=".xlsx,.xls" hidden onchange="importFile('sheet',this.files[0]);this.value=''">
-   <div class="row"><button class="dark" onclick="document.getElementById('xm').click()">استيراد من أي ملف (اختيار الأعمدة)</button></div><input id="xm" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'labor');this.value=''"><p class="hint">يقرأ ملف تقرير العمالة والمعدات بنفس تنسيقه: الكادر الإداري والهندسي، العمالة بالمقاول ومكان العمل، والمعدات. بعد الاستيراد تقدر تعدّل كل رقم هنا.</p>
+   <div class="row"><button class="dark" onclick="document.getElementById('xm').click()">استيراد من أي ملف (اختيار الأعمدة)</button></div><input id="xm" type="file" accept=".xlsx,.xls,.csv" hidden onchange="pick(this,f=>openMapper(f,'labor'))"><p class="hint">يقرأ ملف تقرير العمالة والمعدات بنفس تنسيقه: الكادر الإداري والهندسي، العمالة بالمقاول ومكان العمل، والمعدات. بعد الاستيراد تقدر تعدّل كل رقم هنا.</p>
    <label><input type="checkbox" ${S.settings.onePage ? 'checked' : ''} onchange="upd('settings.onePage',this.checked)"> عرض شيت الأعداد (العمالة + الكادر + المعدات + الملخص) في صفحة واحدة</label>
    ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${S.manpower.grid && !S.settings.simple ? rngU('settings.sheet.font', sh.font || 100, 50, 250, 'حجم خط الشيت (الأقصى، يصغر تلقائياً لو لم يتسع)', '%') + rngU('settings.sheet.wItem', sh.wItem, 60, 160, 'عرض الشيت (تمدد أفقي)', '%') : rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%') + rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%') + rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}${S.manpower.grid ? '<div class="card" style="font-size:12px">لتعديل رقم في الشيت: اضغط على الخلية في المعاينة واكتب القيمة الجديدة. الإجماليات (المحسوبة بمعادلات من ملف Excel) تتحدث تلقائياً.</div>' : ''}${S.manpower.grid ? `<label><input type="checkbox" ${S.settings.simple ? 'checked' : ''} onchange="upd('settings.simple',this.checked);renderAll()"> عرض مبسط (قابل للتعديل) بدل شكل ملف Excel الأصلي</label>` : ''}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
    <b>الكادر الإداري والهندسي</b>` + (mpx.staff || []).map((r, i) => `<div class="row">${inp(`manpower.staff.${i}.role`, r.role, 'التخصص')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.staff.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.staff',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.staff.push({role:'',count:''});save();renderAll()">+ إضافة</button>
    <br><br><b>العمالة</b>` + (mpx.labor || []).map((r, i) => `<div class="card"><div class="row">${inp(`manpower.labor.${i}.item`, r.item, 'البند')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.labor.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.labor',${i})">×</button></div><div class="row">${inpC(`manpower.labor.${i}.contractor`, r.contractor, 'المقاول')}${inp(`manpower.labor.${i}.place`, r.place, 'مكان العمل')}</div></div>`).join('') + `<button class="sm" onclick="S.manpower.labor.push({item:'',contractor:'',count:'',place:''});save();renderAll()">+ إضافة بند عمالة</button>
    <br><br><b>المعدات</b>` + (mpx.equip || []).map((r, i) => `<div class="row">${inp(`manpower.equip.${i}.name`, r.name, 'المعدة')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.equip.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.equip',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.equip.push({name:'',count:''});save();renderAll()">+ إضافة معدة</button>`;
   const qy = S.qty || [];
-  const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف (اختيار الأعمدة)</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'qty');this.value=''"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
+  const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف (اختيار الأعمدة)</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="pick(this,f=>openMapper(f,'qty'))"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
   const sS = `<div class="row"><button onclick="saveReport()">حفظ تقرير اليوم</button></div><div id="savedList" class="hint">...</div>`;
   const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inpC(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}${rng(`supplies.${i}.scale`, sp.scale, 40, 100, 'حجم الصور')}${plUI(`supplies.${i}`, sp)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files)"><div class="hint">عدد الصور في الصفحة من تنسيق الصور (الافتراضي 6)</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
   const s4 = `<datalist id="cats">${CATS.map(c => `<option value="${c}">`).join('')}</datalist>` + S.works.map((w, i) => `<div class="card"><div class="row"><b>عمل ${i + 1}</b><button class="sm" onclick="mv('works',${i},-1)">↑</button><button class="sm" onclick="mv('works',${i},1)">↓</button><button class="sm" onclick="dup(${i})">نسخ</button><button class="sm red" onclick="del('works',${i})">×</button></div>
@@ -722,30 +728,30 @@ function parseSheet(g) {
 const norm = v => String(v == null ? '' : v).trim();
 function pickCol(head, keys, fallback) { const i = head.findIndex(h => keys.some(k => norm(h).toLowerCase().includes(k))); return i >= 0 ? i : fallback; }
 async function importFile(kind, f) {
-  if (!f) return; if (!(await ensureLib('XLSX'))) return toast('تعذر تحميل مكتبة Excel');
+  if (!f) return; say('جاري تحميل مكتبة Excel ...'); if (!(await ensureLib('XLSX'))) return say('تعذر تحميل مكتبة Excel. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
   if (kind === 'sheet') {
     try {
       const abuf = await f.arrayBuffer(); const wb = XLSX.read(abuf, { type: 'array', cellStyles: true }); let res = null, gws = null, gname = '';
       for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) { gws = ws; gname = nm; break; } }
-      if (!res) return toast('ما لقيتش تنسيق العمالة والمعدات في الملف');
+      if (!res) return say('ما لقيتش تنسيق العمالة والمعدات في الملف','err');
       try { S.manpower.grid = buildGrid(gws, wb, await xlsxFonts(abuf, gname)); recalcGrid(); } catch (e) { console.error(e); S.manpower.grid = null; }
       S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip; S.settings.onePage = true;
       if (res.project && !S.settings.project) S.settings.project = res.project;
-      save(); renderAll(); toast('تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة'); openSet.add('sx'); renderEditor();
-    } catch (e) { console.error(e); toast('تعذر قراءة الملف'); }
+      save(); renderAll(); say('✔ تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة','ok'); openSet.add('sx'); renderEditor();
+    } catch (e) { console.error(e); say('تعذر قراءة الملف','err'); }
     return;
   }
   try {
     const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).filter(r => r.some(c => norm(c)));
-    if (rows.length < 2) return toast('الملف فاضي أو ما فيهوش صفوف');
+    if (rows.length < 2) return say('الملف فاضي أو ما فيهوش صفوف','err');
     if (kind === 'sheet') return;
     const head = rows[0], data = rows.slice(1);
     if (kind === 'mp') { const a = pickCol(head, ['مسمى', 'وظيف', 'role'], 0), b = pickCol(head, ['شركة', 'مقاول', 'company'], 1), c = pickCol(head, ['عدد', 'count'], 2);
       S.manpower.rows = data.map(r => ({ role: norm(r[a]), company: norm(r[b]), count: norm(r[c]) })).filter(r => r.role); }
     else { const a = pickCol(head, ['بند', 'وصف', 'item'], 0), b = pickCol(head, ['وحد', 'unit'], 1), c = pickCol(head, ['يوم', 'كمي', 'qty'], 2), d = pickCol(head, ['إجمالي', 'اجمالي', 'تراكم', 'total'], 3);
       S.qty = data.map(r => ({ item: norm(r[a]), unit: norm(r[b]), qty: norm(r[c]), total: norm(r[d]) })).filter(r => r.item); }
-    save(); renderAll(); toast('تم استيراد ' + (kind === 'mp' ? S.manpower.rows.length : S.qty.length) + ' صف');
-  } catch (e) { toast('تعذر قراءة الملف'); }
+    save(); renderAll(); say('✔ تم استيراد ' + (kind === 'mp' ? S.manpower.rows.length : S.qty.length) + ' صف بنجاح', 'ok');
+  } catch (e) { say('تعذر قراءة الملف','err'); }
 }
 function downloadTemplate(kind) {
   const d = kind === 'mp' ? [['المسمى الوظيفي', 'الشركة', 'العدد'], ['عامل لياسة', 'مقاول الباطن', 10], ['دهان', 'مقاول الباطن', 5]] : [['البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], ['لياسة', 'م2', 120, 800], ['بلاط', 'م2', 60, 300]];
@@ -764,30 +770,47 @@ const TARGETS = {
 let MAP = null;
 const colName = i => { let n = '', k = i + 1; while (k > 0) { const m = (k - 1) % 26; n = String.fromCharCode(65 + m) + n; k = Math.floor((k - 1) / 26); } return n; };
 async function openMapper(file, target) {
-  if (!file) return; if (!(await ensureLib('XLSX'))) return toast('تعذر تحميل مكتبة Excel');
+  if (!file) return; say('جاري تحميل مكتبة Excel ...'); if (!(await ensureLib('XLSX'))) return say('تعذر تحميل مكتبة Excel. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const grids = wb.SheetNames.map(nm => { const ws = wb.Sheets[nm]; if (!ws['!ref']) return []; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); });
     MAP = { names: wb.SheetNames, grids, sheet: 0, hdr: 0, target: target || 'labor', cols: {}, stop: true };
-    autoHeader(); autoCols(); drawMapper();
-  } catch (e) { console.error(e); toast('تعذر قراءة الملف'); }
+    let bestS = 0, bestN = -1; for (let k = 0; k < grids.length; k++) { MAP.sheet = k; autoHeader(); autoCols(); const n = mappedRows().length; if (n > bestN) { bestN = n; bestS = k; } }
+    MAP.sheet = bestS; autoHeader(); autoCols();
+    const rows = mappedRows(), T = TARGETS[MAP.target], first = T.fields[0][0];
+    if (rows.length && MAP.cols[first] !== '') { smartApply(rows); } else { say('لم أتعرف على الأعمدة تلقائياً. اختر الأعمدة يدوياً ثم اضغط "إضافة" أو "استبدال".', 'err'); drawMapper(); }
+  } catch (e) { console.error(e); say('تعذر قراءة الملف. تأكد أنه Excel أو CSV سليم.', 'err'); }
 }
+const nrm = t => impNorm(t).toLowerCase();
+const TOTAL_KW = ['اجمال', 'تراكم', 'مجموع', 'total', 'cumul', 'sum'];
+function colScore(h, f, T) { const t = nrm(h); if (!t || t.length > 40) return 0; if (T === 'qty' && f[0] === 'qty' && TOTAL_KW.some(w => t.includes(w))) return 0; if (T === 'qty' && f[0] === 'total') { return TOTAL_KW.some(w => t.includes(w)) ? 2 : 0; } return f[2].some(w => t.includes(nrm(w))) ? 1 : 0; }
 function autoHeader() {
-  const g = MAP.grids[MAP.sheet] || [], kw = TARGETS[MAP.target].fields.flatMap(f => f[2]); let best = -1, bi = 0;
-  g.slice(0, 30).forEach((r, i) => { const sc = r.filter(c => { const t = norm(c).toLowerCase(); return t && t.length < 40 && kw.some(w => t.includes(w)); }).length; if (sc > best) { best = sc; bi = i; } });
-  MAP.hdr = best > 0 ? bi : Math.max(0, g.findIndex(r => r.filter(c => norm(c)).length >= 2));
+  const g = MAP.grids[MAP.sheet] || [], T = TARGETS[MAP.target]; let best = 0, bi = -1;
+  g.slice(0, 40).forEach((r, i) => { const sc = T.fields.reduce((a, f) => a + (r.some(c => colScore(c, f, MAP.target)) ? 1 : 0), 0); if (sc > best) { best = sc; bi = i; } });
+  if (bi >= 0) MAP.hdr = bi; else { const r0 = g.findIndex(r => r.filter(c => norm(c)).length >= 2); MAP.hdr = r0 < 0 ? 0 : (g[r0].some(c => /^[\d٠-٩.,\s\-]+$/.test(norm(c)) && norm(c)) ? r0 - 1 : r0); }
 }
 function autoCols() {
   const g = MAP.grids[MAP.sheet] || [], h = (g[MAP.hdr] || []).map(norm), T = TARGETS[MAP.target];
   const key = MAP.target + '|' + h.join('|'); let saved = null; try { saved = (JSON.parse(localStorage.getItem('dr_maps') || '{}'))[key]; } catch (e) { }
-  MAP.cols = {}; T.fields.forEach((f, k) => { if (saved && saved[f[0]] != null) MAP.cols[f[0]] = saved[f[0]]; else { const i = h.findIndex(x => f[2].some(w => x.toLowerCase().includes(w))); MAP.cols[f[0]] = i >= 0 ? i : ''; } });
+  MAP.cols = {}; const used = new Set();
+  const order = T.fields.slice().sort((a, b) => (b[0] === 'total' ? 1 : 0) - (a[0] === 'total' ? 1 : 0));
+  if (saved) T.fields.forEach(f => { if (saved[f[0]] != null && saved[f[0]] !== '') { MAP.cols[f[0]] = saved[f[0]]; used.add(String(saved[f[0]])); } });
+  order.forEach(f => { if (MAP.cols[f[0]] != null) return; const i = h.findIndex((x, k) => !used.has(String(k)) && colScore(x, f, MAP.target)); if (i >= 0) { MAP.cols[f[0]] = i; used.add(String(i)); } else MAP.cols[f[0]] = ''; });
+  // content fallback: first field -> first mostly-text column, number fields -> numeric columns in order
+  const rows = g.slice(MAP.hdr + 1, MAP.hdr + 40), ncol = Math.max(0, ...g.slice(0, 60).map(r => r.length));
+  const stat = Array.from({ length: ncol }, (_, c) => { const v = rows.map(r => norm(r[c])).filter(Boolean); const num = v.filter(x => /^[\d٠-٩.,\s\-]+$/.test(x)).length; return { n: v.length, num, short: v.filter(x => x.length <= 8).length }; });
+  const isNum = c => stat[c].n && stat[c].num / stat[c].n > 0.7, isTxt = c => stat[c].n && stat[c].num / stat[c].n < 0.3;
+  if (MAP.cols[T.fields[0][0]] === '') { const c = stat.findIndex((x, k) => !used.has(String(k)) && isTxt(k)); if (c >= 0) { MAP.cols[T.fields[0][0]] = c; used.add(String(c)); } }
+  T.fields.slice(1).forEach(f => { if (MAP.cols[f[0]] !== '') return; const numeric = /qty|total|count/.test(f[0]); const c = stat.findIndex((x, k) => !used.has(String(k)) && (numeric ? isNum(k) : (isTxt(k) && stat[k].short / stat[k].n > 0.7))); if (c >= 0) { MAP.cols[f[0]] = c; used.add(String(c)); } });
 }
+const DIG = { '٠': 0, '١': 1, '٢': 2, '٣': 3, '٤': 4, '٥': 5, '٦': 6, '٧': 7, '٨': 8, '٩': 9 };
+const cleanNum = v => { let t = String(v == null ? '' : v).replace(/[٠-٩]/g, d => DIG[d]).replace(/٫/g, '.').replace(/٬/g, ','); if (/^\s*-?[\d,]*\.?\d+\s*$/.test(t)) return t.replace(/,/g, '').trim(); return String(v == null ? '' : v); };
 function mappedRows() {
   const g = MAP.grids[MAP.sheet] || [], T = TARGETS[MAP.target], out = [], sc = MAP.cols[T.fields[0][0]];
   for (let i = MAP.hdr + 1; i < g.length; i++) {
     const r = g[i];
-    if (MAP.stop && r.some(c => /^(المجموع|إجمالي|اجمالي|ملخص)/.test(norm(c)))) break;
-    const o = {}; T.fields.forEach(f => { const c = MAP.cols[f[0]]; o[f[0]] = c === '' || c == null ? '' : norm(r[c]); });
+    if (MAP.stop && r.some(c => /^(المجموع|إجمالي|اجمالي|ملخص|total)/i.test(norm(c)))) break;
+    const o = {}; T.fields.forEach(f => { const c = MAP.cols[f[0]]; o[f[0]] = c === '' || c == null ? '' : (/qty|total|count/.test(f[0]) ? cleanNum(norm(r[c])) : norm(r[c])); });
     if (o[T.fields[0][0]]) out.push(o);
   }
   return out;
@@ -809,12 +832,22 @@ function drawMapper() {
    <div class="row" style="margin-top:10px"><button onclick="applyMap(false)">استبدال البيانات الحالية</button><button class="dark" onclick="applyMap(true)">إضافة للموجود</button><button class="red" onclick="closeMapper()">إلغاء</button></div></div>`;
 }
 function closeMapper() { const o = document.getElementById('mapper'); if (o) o.remove(); MAP = null; }
+function smartApply(rows) {
+  const T = TARGETS[MAP.target], k = T.path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]];
+  const last = k[k.length - 1], cur = (o[last] || []).filter(r => T.fields.some(f => String(r[f[0]] == null ? '' : r[f[0]]).trim() !== '')), key = r => T.fields.map(f => String(r[f[0]] == null ? '' : r[f[0]])).join('\u0001');
+  const seen = new Set(cur.map(key)); const fresh = rows.filter(r => { const q = key(r); if (seen.has(q)) return false; seen.add(q); return true; });
+  o[last] = cur.concat(fresh); const g = MAP.grids[MAP.sheet] || [], hs = (g[MAP.hdr] || []).map(norm); try { const m = JSON.parse(localStorage.getItem('dr_maps') || '{}'); m[MAP.target + '|' + hs.join('|')] = MAP.cols; localStorage.setItem('dr_maps', JSON.stringify(m)); } catch (e) { }
+  const colN = f => MAP.cols[f[0]] === '' || MAP.cols[f[0]] == null ? 'غير موجود' : colName(+MAP.cols[f[0]]) + ' "' + norm((g[MAP.hdr] || [])[MAP.cols[f[0]]]).slice(0, 20) + '"';
+  const map = T.fields.map(f => f[1] + ' ← ' + colN(f)).join('\n');
+  openSet.add(MAP.target === 'qty' ? 'sq' : 'sx'); save(); renderAll();
+  say('✔ تم استيراد ' + fresh.length + ' صف إلى ' + T.name + (cur.length ? ' (أُضيفت إلى ' + cur.length + ' صف موجود' + (rows.length - fresh.length ? '، وتم تجاهل ' + (rows.length - fresh.length) + ' صف مكرر' : '') + ')' : '') + '\nالصفحة: ' + (MAP.names[MAP.sheet] || '') + ' | صف العناوين: ' + (MAP.hdr < 0 ? 'لا يوجد (الصف الأول بيانات)' : MAP.hdr + 1) + '\n' + map + '\n\nلو الأعمدة غير صحيحة اضغط "تعديل الأعمدة" أو "للخلف".', 'ok', ['تعديل الأعمدة', () => drawMapper()]);
+}
 function applyMap(add) {
-  const T = TARGETS[MAP.target], rows = mappedRows(); if (!rows.length) return toast('مفيش صفوف للاستيراد');
+  const T = TARGETS[MAP.target], rows = mappedRows(); if (!rows.length) return say('مفيش صفوف للاستيراد. اختر عمود البند على الأقل.','err');
   const k = T.path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]];
   const last = k[k.length - 1]; o[last] = add ? (o[last] || []).concat(rows) : rows;
   const g = MAP.grids[MAP.sheet] || [], hs = (g[MAP.hdr] || []).map(norm); try { const m = JSON.parse(localStorage.getItem('dr_maps') || '{}'); m[MAP.target + '|' + hs.join('|')] = MAP.cols; localStorage.setItem('dr_maps', JSON.stringify(m)); } catch (e) { }
-  const n = rows.length; closeMapper(); save(); openSet.add(MAP === null ? 'sx' : 'sx'); renderAll(); toast('تم استيراد ' + n + ' صف (والتنسيق اتحفظ للمرة الجاية)');
+  const n = rows.length; closeMapper(); save(); openSet.add(MAP === null ? 'sx' : 'sx'); renderAll(); say('✔ تم استيراد ' + n + ' صف (والتنسيق اتحفظ للمرة الجاية)', 'ok');
 }
 
 /* ---------- init ---------- */
@@ -936,11 +969,11 @@ async function exportDOCX_() {
       ch.push(table(rows));
     }
   }
-  if ((S.qty || []).length) {
+  if (qtyRows().length) {
     ch.push(para('الكميات المنفذة', { bold: true, size: 36, brk: true }));
     const hd = ['م', 'البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], w = [7, 43, 14, 18, 18];
     const rows = [new D.TableRow({ tableHeader: true, children: hd.map((h, i) => cell(h, { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })];
-    S.qty.forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.item, r.unit, r.qty, r.total].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
+    qtyRows().forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.item, r.unit, r.qty, r.total].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
     ch.push(table(rows));
   }
   for (const sp of S.supplies) {
@@ -1074,11 +1107,10 @@ function impInfo(tables) {
 const impNum = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? '' : n; };
 function impBody(t) { const rows = t.rows.slice(1).filter(r => r.some(Boolean)); return rows.filter(r => !(String(r[0] || '').trim() === '' && /^(اجمالي|الاجمالي|عدد|مجموع)/.test(impNorm(r[1] || '')))); }
 async function importOffice(file) {
-  if (!file) return; if (!(await ensureLib('JSZip'))) return toast('تعذر تحميل مكتبة الضغط');
-  const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return toast('اختر ملف .pptx أو .docx');
-  if (!confirm('سيتم استيراد الملف وملء التقرير الحالي منه (الأعمال والتوريدات والصور والبيانات). يمكنك التراجع بزر "للخلف". المتابعة؟')) return;
-  toast('جاري قراءة الملف...');
-  let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return toast('تعذر قراءة الملف (قد يكون تالفاً أو بصيغة قديمة)'); }
+  if (!file) return say('لم يتم اختيار ملف', 'err'); say('جاري تحميل مكتبة القراءة ...'); if (!(await ensureLib('JSZip'))) return say('تعذر تحميل مكتبة قراءة الملفات. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
+  const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return say('الملف "' + file.name + '" ليس .pptx أو .docx. الصيغ القديمة .ppt و .doc غير مدعومة (احفظه من PowerPoint أو Word بصيغة pptx أو docx).', 'err');
+  say('جاري قراءة الملف ' + file.name + ' ...');
+  let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return say('تعذر قراءة الملف (قد يكون تالفاً أو ليس بصيغة pptx/docx حديثة): ' + (e && e.message || e), 'err'); }
   const rep = { cover: false, works: 0, supplies: 0, pages: 0, tables: [], skipped: [], photos: 0 };
   const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower;
   // watermark: a full-width picture repeated on several slides
@@ -1090,7 +1122,7 @@ async function importOffice(file) {
   const photoPics = p => { let a = p.pics.filter(q => !isWm(q) && !rep3(q)); if (isP) a = a.filter(q => q.g && q.g.w < 0.97 && !(q.g.y < 0.1 && q.g.h < 0.15) && !(q.g.w > 0.8 && q.g.h < 0.1) && q.g.w * q.g.h > 0.01); if (isP) { a.sort((m, n) => (Math.abs(m.g.y - n.g.y) > 0.06 ? m.g.y - n.g.y : (n.g.x - m.g.x))); } return a; };
   const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
   for (let i = 0; i < pages.length; i++) {
-    const p = pages[i]; toast('استيراد الصفحة ' + (i + 1) + ' من ' + pages.length);
+    const p = pages[i]; say('جاري الاستيراد: الصفحة ' + (i + 1) + ' من ' + pages.length + ' ...'); await new Promise(r => setTimeout(r, 0));
     const all = p.shapes.flatMap(s => s.ps).concat(p.texts), allN = all.map(impNorm).join(' | ');
     const info = impInfo(p.tables);
     if (i === 0 && !info && !/التوريدات/.test(allN)) { // cover
@@ -1128,5 +1160,5 @@ async function importOffice(file) {
   if (works.length) S.works = works; if (supplies.length) S.supplies = supplies; if (extra.length) S.pages = extra;
   save(); hCapture(); renderAll(); window.__impRep = rep;
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
-  toast(msg); if (rep.skipped.length) setTimeout(() => alert(msg + '\n\n' + rep.skipped.join('\n')), 300);
+  say('✔ تم الاستيراد بنجاح\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + (rep.cover ? 1 : 0) ? 'ok' : 'err');
 }
