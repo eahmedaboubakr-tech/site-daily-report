@@ -19,7 +19,17 @@ const DB = {
 };
 const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const setInd = (t, ok) => { const e = document.getElementById('savedInd'); if (e) { e.textContent = t; e.style.color = ok ? '#9fe0b4' : '#ffd37a'; } };
-let saveT; const save = () => { setInd('● تعديلات غير محفوظة', false); clearTimeout(saveT); saveT = setTimeout(async () => { await DB.set('state', S); setInd('✓ حفظ تلقائي ' + nowHM(), true); }, 400); };
+const HIST = { undo: [], redo: [], cur: null, pool: [], map: new Map(), t: null };
+const hId = v => { let i = HIST.map.get(v); if (i == null) { i = HIST.pool.length; HIST.pool.push(v); HIST.map.set(v, i); } return i; };
+const hPack = o => JSON.stringify(o, (k, v) => typeof v === 'string' && v.length > 200 && v.startsWith('data:') ? { __i: hId(v) } : v);
+const hUnpack = t => JSON.parse(t, (k, v) => v && typeof v === 'object' && !Array.isArray(v) && v.__i != null && Object.keys(v).length === 1 ? HIST.pool[v.__i] : v);
+function hBtns() { const u = document.getElementById('undoBtn'), r = document.getElementById('redoBtn'); if (u) { u.disabled = !HIST.undo.length; u.style.opacity = HIST.undo.length ? 1 : .45; } if (r) { r.disabled = !HIST.redo.length; r.style.opacity = HIST.redo.length ? 1 : .45; } }
+function hCapture() { clearTimeout(HIST.t); const p = hPack(S); if (p === HIST.cur) return; if (HIST.cur != null) { HIST.undo.push(HIST.cur); if (HIST.undo.length > 40) HIST.undo.shift(); HIST.redo = []; } HIST.cur = p; hBtns(); }
+async function hApply(t) { S = hUnpack(t); normalize(); await DB.set('state', S); renderAll(); HIST.cur = hPack(S); hBtns(); setInd('✓ ' + nowHM(), true); }
+async function undo() { hCapture(); if (!HIST.undo.length) return toast('لا يوجد شيء للتراجع عنه'); HIST.redo.push(HIST.cur); await hApply(HIST.undo.pop()); toast('تراجع'); }
+async function redo() { hCapture(); if (!HIST.redo.length) return toast('لا يوجد شيء للإعادة'); HIST.undo.push(HIST.cur); await hApply(HIST.redo.pop()); toast('إعادة'); }
+document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase(), t = e.target, inTxt = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|file|button)$/.test(t.type)) || t.isContentEditable); if (inTxt) return; if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); } });
+let saveT; const save = () => { clearTimeout(HIST.t); HIST.t = setTimeout(hCapture, 500); setInd('● تعديلات غير محفوظة', false); clearTimeout(saveT); saveT = setTimeout(async () => { await DB.set('state', S); setInd('✓ حفظ تلقائي ' + nowHM(), true); }, 400); };
 async function saveNow() { clearTimeout(saveT); await saveReport(); toast('تم الحفظ'); setInd('✓ تم الحفظ ' + nowHM(), true); }
 
 /* ---------- helpers ---------- */
@@ -811,7 +821,7 @@ function applyMap(add) {
 (async function () {
   try { CONTR = (await DB.get('contractors')) || []; } catch (e) { CONTR = []; }
   const v = await DB.get('state'); if (v && v.settings) { S = v; normalize(); }
-  renderAll();
+  renderAll(); HIST.cur = hPack(S); hBtns();
 })();
 
 
@@ -988,3 +998,135 @@ async function exportDOCX_() {
 }
 
 ;(function(){ const ed = document.getElementById('editor'); ed.addEventListener('toggle', e => { const d = e.target; if (d.tagName !== 'DETAILS' || d.parentElement !== ed) return; if (d.open) { ed.querySelectorAll(':scope > details').forEach(o => { if (o !== d && o.open) { o.open = false; openSet.delete(o.dataset.id); } }); } }, true); })();
+
+/* ---------- Import from PowerPoint / Word ---------- */
+const AR_MONTHS = [['يناير', 'jan', 'كانون الثاني'], ['فبراير', 'feb', 'شباط'], ['مارس', 'mar', 'آذار'], ['أبريل', 'ابريل', 'apr', 'نيسان'], ['مايو', 'may', 'أيار'], ['يونيو', 'jun', 'حزيران'], ['يوليو', 'jul', 'تموز'], ['أغسطس', 'اغسطس', 'aug', 'آب'], ['سبتمبر', 'sep', 'أيلول'], ['أكتوبر', 'اكتوبر', 'oct', 'تشرين الأول'], ['نوفمبر', 'nov', 'تشرين الثاني'], ['ديسمبر', 'dec', 'كانون الأول']];
+const impNorm = t => String(t || '').replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+function impDate(t) {
+  const n = impNorm(t).toLowerCase(); let m = n.match(/(\d{1,2})\s*[-–/]\s*(\d{1,2})\s*[-–/]\s*(\d{4})/);
+  if (m) return m[3] + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0');
+  m = n.match(/(\d{1,2})\s*[-–]?\s*([^\d\s][^\d]*?)\s*(\d{4})/);
+  if (m) { const w = m[2].trim(); for (let i = 0; i < 12; i++) if (AR_MONTHS[i].some(x => w.startsWith(impNorm(x).toLowerCase()) || impNorm(x).toLowerCase().startsWith(w))) return m[3] + '-' + String(i + 1).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0'); }
+  return '';
+}
+const IMP_LBL = { work: ['الاعمال'], zone: ['المكان'], bld: ['المبني', 'المبنى'] };
+async function impBlobImg(z, path) {
+  const f = z.file(path); if (!f) return null; const ext = (path.split('.').pop() || '').toLowerCase();
+  if (!['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext)) return null;
+  const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : 'image/jpeg';
+  try { const b = await f.async('blob'); return await readImg(new File([b], 'i.' + ext, { type: mime }), 1400, ext === 'png'); } catch (e) { return null; }
+}
+const relMap = async (z, p) => { const f = z.file(p); const m = {}; if (!f) return m; const d = new DOMParser().parseFromString(await f.async('string'), 'application/xml'); [...d.getElementsByTagName('Relationship')].forEach(r => { m[r.getAttribute('Id')] = r.getAttribute('Target'); }); return m; };
+const xmlP = async (z, p) => { const f = z.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+const ln = (el, n) => [...el.getElementsByTagName('*')].filter(e => e.localName === n);
+const kids = (el, n) => [...el.children].filter(e => e.localName === n);
+function paraText(p) { let s = ''; (function w(n) { for (const c of n.children) { if (c.localName === 't') s += c.textContent; else if (c.localName === 'br' || c.localName === 'tab') s += ' '; else if (c.localName === 'fld' || c.localName === 'r' || c.localName === 'hyperlink' || c.localName === 'smartTag' || c.localName === 'ins' || c.localName === 'sdt' || c.localName === 'sdtContent' || c.localName === 'fldSimple') w(c); } })(p); return s.replace(/\s+/g, ' ').trim(); }
+const resolveMedia = (base, t) => { if (!t) return ''; if (t.startsWith('/')) return t.slice(1); const parts = base.split('/'); parts.pop(); t.split('/').forEach(s => { if (s === '..') parts.pop(); else if (s !== '.') parts.push(s); }); return parts.join('/'); };
+// --- PPTX -> pages
+async function pptxPages(z) {
+  const pres = await xmlP(z, 'ppt/presentation.xml'), sz = ln(pres, 'sldSz')[0], SW = +sz.getAttribute('cx'), SH = +sz.getAttribute('cy');
+  const prel = await relMap(z, 'ppt/_rels/presentation.xml.rels'); let order = ln(pres, 'sldId').map(e => prel[e.getAttribute('r:id')]).filter(Boolean).map(t => resolveMedia('ppt/presentation.xml', t));
+  if (!order.length) order = Object.keys(z.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+  const pages = [];
+  for (const sp of order) {
+    const d = await xmlP(z, sp); if (!d) continue; const rels = await relMap(z, sp.replace('slides/', 'slides/_rels/') + '.rels'), tree = ln(d, 'spTree')[0], pg = { texts: [], tables: [], pics: [], shapes: [] };
+    const geo = el => { const x = ln(el, 'xfrm')[0]; if (!x) return null; const o = ln(x, 'off')[0], e = ln(x, 'ext')[0]; if (!o || !e) return null; return { x: +o.getAttribute('x') / SW, y: +o.getAttribute('y') / SH, w: +e.getAttribute('cx') / SW, h: +e.getAttribute('cy') / SH }; };
+    const walk = el => { for (const c of el.children) {
+      if (c.localName === 'sp') { const ps = ln(c, 'p').map(paraText).filter(x => x && !/^صفحة\s*\d+\s*من\s*\d+$/.test(x)); if (ps.length) pg.shapes.push({ g: geo(c), ps }); }
+      else if (c.localName === 'pic') { const b = ln(c, 'blip')[0]; const id = b && (b.getAttribute('r:embed') || b.getAttribute('embed')); if (id && rels[id]) pg.pics.push({ g: geo(c), path: resolveMedia(sp, rels[id]) }); }
+      else if (c.localName === 'graphicFrame') { const t = ln(c, 'tbl')[0]; if (t) pg.tables.push({ g: geo(c), rows: ln(t, 'tr').map(tr => kids(tr, 'tc').map(tc => ln(tc, 'p').map(paraText).filter(Boolean).join(' '))) }); }
+      else if (c.localName === 'grpSp') walk(c); } };
+    walk(tree); pages.push(pg);
+  }
+  return pages;
+}
+// --- DOCX -> pages
+async function docxPages(z) {
+  const doc = await xmlP(z, 'word/document.xml'), rels = await relMap(z, 'word/_rels/document.xml.rels'), body = ln(doc, 'body')[0], pages = []; let cur = { texts: [], tables: [], pics: [], shapes: [] };
+  const push = () => { if (cur.texts.length || cur.tables.length || cur.pics.length) pages.push(cur); cur = { texts: [], tables: [], pics: [], shapes: [] }; };
+  const blips = el => ln(el, 'blip').map(b => b.getAttribute('r:embed')).filter(id => id && rels[id]).map(id => ({ g: null, path: resolveMedia('word/document.xml', rels[id]) }));
+  for (const c of body.children) {
+    if (c.localName === 'p') {
+      const pb = ln(c, 'pageBreakBefore').length > 0; if (pb) push();
+      const t = paraText(c); if (t) cur.texts.push(t); blips(c).forEach(p => cur.pics.push(p));
+      if (ln(c, 'br').some(b => b.getAttribute('w:type') === 'page')) push();
+    } else if (c.localName === 'tbl') {
+      const rows = kids(c, 'tr').map(tr => kids(tr, 'tc').map(tc => ln(tc, 'p').map(paraText).filter(Boolean).join(' '))), im = blips(c);
+      if (im.length && rows.every(r => r.every(x => !x))) im.forEach(p => cur.pics.push(p)); else { cur.tables.push({ g: null, rows }); im.forEach(p => cur.pics.push(p)); }
+    }
+  }
+  push();
+  const logos = []; for (const n of Object.keys(z.files).filter(n => /^word\/header\d*\.xml$/.test(n))) { const h = await xmlP(z, n), hr = await relMap(z, n.replace('word/', 'word/_rels/') + '.rels'); ln(h, 'blip').forEach(b => { const id = b.getAttribute('r:embed'); if (id && hr[id]) logos.push(resolveMedia(n, hr[id])); }); }
+  pages.forEach(p => { p.hdrLogos = logos; });
+  return pages;
+}
+// --- classify and fill
+function impInfo(tables) {
+  const r = { work: '', zone: '', building: '', floor: '', location: '' }; let ok = false;
+  tables.forEach(t => t.rows.forEach(row => {
+    const cells = row.map(x => x || ''), li = cells.findIndex(x => ['الاعمال', 'المكان', 'المبني'].includes(impNorm(x)));
+    if (li < 0) return; ok = true; const lab = impNorm(cells[li]); let vals = cells.filter((x, i) => i !== li && x !== ''); if (li === cells.length - 1) vals = vals.reverse();
+    if (lab === 'الاعمال') r.work = vals.join(' '); else if (lab === 'المكان') r.zone = vals.join(' ');
+    else { r.building = cells.filter((x, i) => i !== li)[li === 0 ? 0 : cells.length - 2 - 0] || ''; const v = li === 0 ? cells.slice(1) : cells.slice(0, -1).reverse(); r.building = v[0] || ''; r.floor = v[1] || ''; r.location = v[2] || ''; }
+  }));
+  return ok ? r : null;
+}
+const impNum = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? '' : n; };
+function impBody(t) { const rows = t.rows.slice(1).filter(r => r.some(Boolean)); return rows.filter(r => !(String(r[0] || '').trim() === '' && /^(اجمالي|الاجمالي|عدد|مجموع)/.test(impNorm(r[1] || '')))); }
+async function importOffice(file) {
+  if (!file) return; if (!(await ensureLib('JSZip'))) return toast('تعذر تحميل مكتبة الضغط');
+  const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return toast('اختر ملف .pptx أو .docx');
+  if (!confirm('سيتم استيراد الملف وملء التقرير الحالي منه (الأعمال والتوريدات والصور والبيانات). يمكنك التراجع بزر "للخلف". المتابعة؟')) return;
+  toast('جاري قراءة الملف...');
+  let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return toast('تعذر قراءة الملف (قد يكون تالفاً أو بصيغة قديمة)'); }
+  const rep = { cover: false, works: 0, supplies: 0, pages: 0, tables: [], skipped: [], photos: 0 };
+  const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower;
+  // watermark: a full-width picture repeated on several slides
+  let wmPath = ''; if (isP) { const cnt = {}; pages.forEach(p => new Set(p.pics.filter(q => q.g && q.g.w >= 0.97 && q.g.y > 0.05).map(q => q.path)).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; })); const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; if (best && best[1] >= 2) wmPath = best[0]; }
+  const sigOf = {}, sigCnt = {}; for (const p of pages) for (const q of p.pics) { if (!sigOf[q.path]) { const f = z.file(q.path); if (f) { const u = await f.async('uint8array'); let h = u.length; for (let k = 0; k < u.length; k += 997) h = (h * 31 + u[k]) | 0; sigOf[q.path] = h; } } }
+  pages.forEach(p => new Set(p.pics.map(q => sigOf[q.path])).forEach(k => { sigCnt[k] = (sigCnt[k] || 0) + 1; })); const rep3 = q => sigCnt[sigOf[q.path]] >= 3 && pages.length >= 4;
+  if (!wmPath) { const c = pages.flatMap(p => p.pics).filter(q => rep3(q) && q.g && q.g.w > 0.4 && q.g.h > 0.15).sort((a, b) => b.g.w * b.g.h - a.g.w * a.g.h)[0]; if (c) wmPath = c.path; }
+  const isWm = q => q.path === wmPath || (wmPath && sigOf[q.path] === sigOf[wmPath]);
+  const photoPics = p => { let a = p.pics.filter(q => !isWm(q) && !rep3(q)); if (isP) a = a.filter(q => q.g && q.g.w < 0.97 && !(q.g.y < 0.1 && q.g.h < 0.15) && !(q.g.w > 0.8 && q.g.h < 0.1) && q.g.w * q.g.h > 0.01); if (isP) { a.sort((m, n) => (Math.abs(m.g.y - n.g.y) > 0.06 ? m.g.y - n.g.y : (n.g.x - m.g.x))); } return a; };
+  const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i]; toast('استيراد الصفحة ' + (i + 1) + ' من ' + pages.length);
+    const all = p.shapes.flatMap(s => s.ps).concat(p.texts), allN = all.map(impNorm).join(' | ');
+    const info = impInfo(p.tables);
+    if (i === 0 && !info && !/التوريدات/.test(allN)) { // cover
+      const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; let di = lines.findIndex(l => impDate(l)); const date = di >= 0 ? impDate(lines[di]) : '';
+      const head = lines.filter((l, k) => k !== di); if (head[0]) { const m = head[0].match(/^(\s*التقرير\s+اليومي)\s+(\S.*)$/); if (m && head.length === 1) { st.title = m[1].trim(); st.project = m[2].trim(); } else st.title = head[0]; } if (head.length > 1) st.project = head.slice(1).join(' ').trim(); if (date) st.date = date;
+      const hero = photoPics(p).sort((a, b) => (b.g ? b.g.w * b.g.h : 0) - (a.g ? a.g.w * a.g.h : 0))[0] || (!isP && p.pics[0]);
+      if (hero) { const im = await impBlobImg(z, hero.path); if (im) { st.hero = im; rep.photos++; } }
+      if (isP) { const lg = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5 && !isWm(q)).slice(0, 1); const ims = []; for (const q of lg) { const im = await impBlobImg(z, q.path); if (im) ims.push(im); } if (ims.length) { st.logos = ims; const h = hdrS(); h.bar.on = false; h.tile.on = false; } }
+      else if (p.hdrLogos && p.hdrLogos.length) { const ims = []; for (const q of p.hdrLogos) { const im = await impBlobImg(z, q); if (im) ims.push(im); } if (ims.length) st.logos = ims; }
+      rep.cover = true; continue;
+    }
+    if (info) { // executed work
+      const cat = isP ? ((p.shapes.filter(s => s.g && s.g.y > 0.08 && s.g.y < 0.22).sort((a, b) => a.g.y - b.g.y)[0] || { ps: [] }).ps.join(' ')) : (p.texts[0] || '');
+      const ph = await readPics(photoPics(p)); works.push({ cat: cat || (CATS && CATS[0]) || '', work: info.work, zone: info.zone, building: info.building, floor: info.floor, location: info.location, photos: ph, scale: 100 }); rep.works++; continue;
+    }
+    if (/التوريدات/.test(allN) && photoPics(p).length + 0 >= 0 && /التوريدات الخاصه/.test(allN)) {
+      let supplier = '', material = ''; const flat = isP ? p.shapes : p.texts.map(t => ({ ps: [t] }));
+      flat.forEach(s => { const j = s.ps.join(' '); if (/التوريدات الخاصه/.test(impNorm(j))) return; if (/^المورد/.test(impNorm(j))) { const rest = j.replace(/^\s*المورد\s*[:：]?\s*/, '').trim(); supplier = rest || supplier; } else if (!material && j) material = j; });
+      const ph = await readPics(photoPics(p)); supplies.push({ material, supplier, photos: ph, scale: 100 }); rep.supplies++; continue;
+    }
+    if (p.tables.length) { // data tables made by this app
+      const t = p.tables[0], title = impNorm(isP ? ((p.shapes.sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0))[0] || { ps: [''] }).ps[0]) : p.texts[0]), hdr = (t.rows[0] || []).map(impNorm).join('|');
+      if (/الكادر الفني/.test(title) || /المسمي الوظيفي/.test(hdr)) { mp.rows = impBody(t).map(r => ({ role: r[1] || '', company: r[2] || '', count: impNum(r[3]) })); rep.tables.push('الكادر الفني'); continue; }
+      if (/الكميات/.test(title) || /كميه اليوم/.test(hdr)) { S.qty = impBody(t).map(r => ({ item: r[1] || '', unit: r[2] || '', qty: impNum(r[3]), total: impNum(r[4]) })); rep.tables.push('الكميات'); continue; }
+      if (/اليد العامله|العماله/.test(title) || /المقاول/.test(hdr)) { mp.labor = impBody(t).map(r => ({ item: r[1] || '', contractor: r[2] || '', count: impNum(r[3]), place: r[4] || '' })); mp.grid = null; rep.tables.push('العمالة'); continue; }
+      if (/الكادر الاداري/.test(title) || /التخصص/.test(hdr)) { mp.staff = impBody(t).map(r => ({ role: r[1] || '', count: impNum(r[2]) })); mp.grid = null; rep.tables.push('الكادر الإداري والهندسي'); continue; }
+      if (/المعدات/.test(title) || /المعده/.test(hdr)) { mp.equip = impBody(t).map(r => ({ name: r[1] || '', count: impNum(r[2]) })); mp.grid = null; rep.tables.push('المعدات'); continue; }
+    }
+    if (/نهايه التقرير|شكرا لكم/.test(allN) || /الاعمال المنفذه بالمشروع/.test(allN) && !photoPics(p).length) continue;
+    if (/اليد العامله/.test(allN)) { rep.skipped.push('صفحة ' + (i + 1) + ': جدول العمالة مدمج كصورة أو كائن (لا يمكن قراءته) استخدم استيراد Excel'); continue; }
+    const ph = await readPics(photoPics(p)); if (ph.length) { const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: lines[0] || '', text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; }
+    else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': لا صور ولا بيانات مفهومة');
+  }
+  if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
+  if (works.length) S.works = works; if (supplies.length) S.supplies = supplies; if (extra.length) S.pages = extra;
+  save(); hCapture(); renderAll(); window.__impRep = rep;
+  const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
+  toast(msg); if (rep.skipped.length) setTimeout(() => alert(msg + '\n\n' + rep.skipped.join('\n')), 300);
+}
