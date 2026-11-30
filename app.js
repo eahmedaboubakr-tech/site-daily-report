@@ -6,10 +6,28 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const GKEYS = ['mp', 'qty', 'sup', 'works', 'pages'];
+const GNAMES = { mp: 'العمالة والمعدات والكادر', qty: 'الكميات المنفذة', sup: 'التوريدات', works: 'الأعمال المنفذة', pages: 'صفحات إضافية (حرة)' };
+const BTYPES = { table: 'جدول', photos: 'عنوان ونص وصور', divider: 'صفحة عنوان فاصلة' };
+const allKeys = () => GKEYS.concat((S.blocks || []).map(b => 'b:' + b.id));
+const gName = k => { if (GNAMES[k]) return GNAMES[k]; const b = (S.blocks || []).find(x => 'b:' + x.id === k); return b ? (b.title || BTYPES[b.type]) + ' (' + BTYPES[b.type] + ')' : k; };
+const grpOrder = () => { const ak = allKeys(), o = ((S.settings && S.settings.order) || []).filter((k, i, a) => ak.includes(k) && a.indexOf(k) === i); ak.forEach(k => { if (!o.includes(k)) o.push(k); }); return o; };
+function reorderGroups(arr, GM) { const nat = allKeys(), part = {}; nat.forEach((k, i) => { part[k] = arr.slice(GM[k], i + 1 < nat.length ? GM[nat[i + 1]] : GM.end); }); const mid = []; grpOrder().forEach(k => (part[k] || []).forEach(x => mid.push(x))); return arr.slice(0, GM.mp).concat(mid, arr.slice(GM.end)); }
+function addBlock(t) { S.blocks = S.blocks || []; const id = 'b' + Date.now().toString(36); S.blocks.push({ id, type: t, title: '', text: '', cols: ['العمود 1', 'العمود 2', 'العمود 3'], rows: [['', '', '']], photos: [], scale: 100 }); openSet.add('b_' + id); save(); renderAll(); }
+function delBlock(i) { if (!confirm('حذف هذا القسم؟ (يمكنك التراجع بزر للخلف)')) return; S.blocks.splice(i, 1); save(); renderAll(); }
+function blkCol(i, k, d) { const b = S.blocks[i]; if (d > 0) { b.cols.push('عمود ' + (b.cols.length + 1)); b.rows.forEach(r => r.push('')); } else if (b.cols.length > 1) { b.cols.splice(k, 1); b.rows.forEach(r => r.splice(k, 1)); } save(); renderAll(); }
+function blockUI(b, i) {
+  const top = `<div class="row">${inp(`blocks.${i}.title`, b.title, 'العنوان')}<button class="sm red" onclick="delBlock(${i})">× حذف</button></div>`;
+  if (b.type === 'table') return top + `<label>الأعمدة</label>` + b.cols.map((c, k) => `<div class="row">${inp(`blocks.${i}.cols.${k}`, c, 'اسم العمود')}<button class="sm red" onclick="blkCol(${i},${k},-1)">×</button></div>`).join('') + `<button class="sm" onclick="blkCol(${i},0,1)">+ عمود</button><label>الصفوف</label>` + b.rows.map((r, ri) => `<div class="card"><div class="row">${b.cols.map((c, k) => inp(`blocks.${i}.rows.${ri}.${k}`, r[k], c)).join('')}<button class="sm red" onclick="del('blocks.${i}.rows',${ri})">×</button></div></div>`).join('') + `<button onclick="S.blocks[${i}].rows.push(S.blocks[${i}].cols.map(()=>''));save();renderAll()">+ إضافة صف</button>`;
+  if (b.type === 'divider') return top + `<label>نص تحت العنوان (اختياري)</label><textarea rows="3" oninput="upd('blocks.${i}.text',this.value)">${esc(b.text)}</textarea>`;
+  return top + `<label>النص (اختياري)</label><textarea rows="4" oninput="upd('blocks.${i}.text',this.value)">${esc(b.text)}</textarea><label>الصور</label>${thumbs(`blocks.${i}.photos`, b.photos)}${rng(`blocks.${i}.scale`, b.scale, 40, 100, 'حجم الصور')}${plUI(`blocks.${i}`, b)}<input type="file" accept="image/*" multiple onchange="addPhotos('blocks.${i}.photos',this.files)">`;
+}
+
+function moveGrp(i, d) { const o = grpOrder(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.settings.order = o; openSet.add('so'); save(); renderAll(); }
 const qtyRows = () => (S.qty || []).filter(r => ['item', 'unit', 'qty', 'total'].some(k => String(r[k] == null ? '' : r[k]).trim() !== ''));
-const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [] });
+const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [], blocks: [] });
 let S = blank();
-const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; S.manpower.image = ''; S.settings.sheet = Object.assign({ scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 }, S.settings.sheet); };
+const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; S.blocks = S.blocks || []; S.manpower.image = ''; S.settings.sheet = Object.assign({ scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 }, S.settings.sheet); };
 const openSet = new Set(['sp', 's1']);
 
 /* ---------- storage (IndexedDB, with localStorage fallback) ---------- */
@@ -358,6 +376,7 @@ function buildSlidesP() {
     s.els.push(T(40, 405, W - 80, 70, fmtDate(st.date), { size: 36, bold: true, color: '#555' }));
     if (st.hero) { const hh = Math.max(200, Math.min(890, Hc() - 570)), he = scaleEl(isLand() ? I(40, 510 * W / Hc(), pgW() - 80, Math.max(200, pgH() - 510 * W / Hc() - 110), st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18 * W / Hc(), shadow: true, fin: true }) : I(40, 510, W - 80, hh, st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18, shadow: true }), st.heroScale); he.x += (st.heroDx || 0) / 100 * he.w; he.y += (st.heroDy || 0) / 100 * he.h; s.els.push(he); }
     headerEls(s); out.push(s); }
+  const GM = {}; GM.mp = out.length;
   // manpower
   const mp = S.manpower;
   if (st.onePage && ((mp.labor || []).length || (mp.staff || []).length)) out.push(useGrid() ? gridSheet() : onePageSheet());
@@ -380,6 +399,7 @@ function buildSlidesP() {
       headerEls(s); out.push(s);
     }
   }
+  GM.qty = out.length;
   // quantities
   if (qtyRows().length) {
     const rowsPer = 17, QR = qtyRows(), pages = Math.ceil(QR.length / rowsPer);
@@ -394,6 +414,7 @@ function buildSlidesP() {
       headerEls(s); out.push(s);
     }
   }
+  GM.sup = out.length;
   // supplies
   S.supplies.forEach(sp => {
     const all = sp.photos.filter(Boolean), cfg = plOf(sp), chunks = []; const per = PER(cfg, 6);
@@ -411,6 +432,7 @@ function buildSlidesP() {
       headerEls(s); out.push(s);
     });
   });
+  GM.works = out.length;
   // works divider + works
   if (S.works.length) {
     const s = { els: [] };
@@ -438,9 +460,10 @@ function buildSlidesP() {
       headerEls(s); out.push(s);
     });
   });
+  GM.pages = out.length;
   // custom pages
-  (S.pages || []).forEach(pg => {
-    const ph = pg.photos.filter(Boolean), chunks = [];
+  const addPage = pg => {
+    const ph = (pg.photos || []).filter(Boolean), chunks = [];
     for (let i = 0; i < Math.max(1, ph.length); i += PER(plOf(pg))) chunks.push(ph.slice(i, i + PER(plOf(pg))));
     chunks.forEach((chunk, ci) => {
       const s = { els: [] }; const hasText = ci === 0 && (pg.text || '').trim();
@@ -450,7 +473,15 @@ function buildSlidesP() {
       if (chunk.length) { const n0 = s.els.length; photoGrid(s, chunk, ay, ah, plOf(pg)); scaleFrom(s, n0, pg.scale); }
       headerEls(s); out.push(s);
     });
+  };
+  (S.pages || []).forEach(addPage);
+  (S.blocks || []).forEach(b => {
+    GM['b:' + b.id] = out.length;
+    if (b.type === 'table') { const cols = b.cols && b.cols.length ? b.cols : ['']; const numW = 60, w = Math.floor((1020 - numW) / cols.length); tablePages({ title: b.title || '', cols: [['م', numW]].concat(cols.map(c => [c, w])), rows: (b.rows || []).map((r, i) => [String(i + 1)].concat(cols.map((c, k) => r[k] == null ? '' : String(r[k])))), foot: [] }).forEach(sl => out.push(sl)); }
+    else if (b.type === 'divider') { const s = { els: [] }; s.els.push(R(0, 520, W, 160, { fill: COL.sand })); s.els.push(T(0, 520, W, 160, b.title || '', { size: 54, bold: true })); if ((b.text || '').trim()) s.els.push(T(40, 720, W - 80, 300, b.text, { size: 30, align: 'center', valign: 'top' })); headerEls(s); out.push(s); }
+    else addPage(b);
   });
+  GM.end = out.length;
   // end
   { const s = { els: [] };
     s.els.push(R(0, 520, W, 150, { fill: COL.sand }));
@@ -458,7 +489,7 @@ function buildSlidesP() {
     if (st.project) s.els.push(T(40, 720, W - 80, 90, st.project, { size: 34, bold: true, color: '#555' }));
     s.els.push(T(40, 860, W - 80, 160, 'شكراً لكم', { size: 90, bold: true, color: '#8a7a64' }));
     headerEls(s); out.push(s); }
-  return out;
+  return reorderGroups(out, GM);
 }
 
 /* ---------- HTML renderer ---------- */
@@ -590,7 +621,7 @@ function exportPDF() { toast('اختر "Save as PDF" / حفظ كـ PDF من نا
 window.addEventListener('afterprint', fitSlides);
 function backup() { const b = new Blob([JSON.stringify(Object.assign({}, S, { _contractors: CONTR }))], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'daily-report-backup-' + S.settings.date + '.json'; a.click(); }
 document.getElementById('restoreF').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; try { S = JSON.parse(await f.text()); if (Array.isArray(S._contractors)) { CONTR = S._contractors; saveContr(); } delete S._contractors; normalize(); save(); renderAll(); toast('تم الاسترجاع'); } catch (e) { toast('الملف غير صالح'); } ev.target.value = ''; });
-function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم حفظ تقرير اليوم الحالي في التقارير المحفوظة، والاحتفاظ بكل الإعدادات (الشعارات، الألوان، العلامة المائية، الورقة والهوامش) واسم المشروع والوظائف (بدون أعداد).')) return; const o = S.settings, rows = S.manpower.rows; saveReport().then(() => { S = blank(); const keep = JSON.parse(JSON.stringify(o)); keep.date = S.settings.date; keep.hero = ''; keep.heroScale = 100; S.settings = keep; S.manpower.rows = rows.map(r => ({ role: r.role, company: r.company, count: '' })); save(); renderAll(); }); }
+function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم حفظ تقرير اليوم الحالي في التقارير المحفوظة، والاحتفاظ بكل الإعدادات (الشعارات، الألوان، العلامة المائية، الورقة والهوامش) واسم المشروع والوظائف (بدون أعداد).')) return; const o = S.settings, rows = S.manpower.rows; saveReport().then(() => { const oldB = S.blocks || []; S = blank(); S.blocks = oldB.map(b => Object.assign({}, b, b.type === 'table' ? { rows: [b.cols.map(() => '')] } : b.type === 'photos' ? { photos: [], text: '' } : {})); const keep = JSON.parse(JSON.stringify(o)); keep.date = S.settings.date; keep.hero = ''; keep.heroScale = 100; S.settings = keep; S.manpower.rows = rows.map(r => ({ role: r.role, company: r.company, count: '' })); save(); renderAll(); }); }
 
 /* ---------- editor ---------- */
 function upd(path, v) { const k = path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; save(); renderPreview(); }
@@ -670,7 +701,10 @@ function renderEditor() {
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}${rng(`pages.${i}.scale`, pg.scale, 40, 100, 'حجم الصور')}${plUI(`pages.${i}`, pg)}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
   const edTop = ed.scrollTop;
-  ed.innerHTML = sec('sp', '٠. إعداد الصفحة (الورقة / الاتجاه / الهوامش)', sP) + sec('s1', '١. بيانات التقرير', s1) + sec('sx', '٢. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', '٢-أ. الكادر الفني', s2) + sec('sq', '٣. الكميات المنفذة (تظهر بعد صفحة العمالة)', sQ) + sec('s3', '٤. التوريدات', s3) + sec('s4', '٥. الأعمال المنفذة', s4) + sec('s5', '٦. صفحات إضافية (حرة)', s5) + sec('s6', '٧. التقارير المحفوظة', sS) + sec('s7', '٨. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', '٩. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
+  const ordr = grpOrder(); let nn = 2; const so = `<p class="hint">رتّب أقسام التقرير. الترتيب هنا هو ترتيب الصفحات في المعاينة وPDF وPowerPoint وWord، وهو نفس ترتيب الأقسام في هذه اللوحة. الغلاف أولاً ونهاية التقرير آخراً دائماً.</p>` + ordr.map((k, i) => `<div class="row"><b style="flex:1">${i + 1}. ${esc(gName(k))}</b><button class="sm" ${i ? '' : 'disabled'} onclick="moveGrp(${i},-1)">↑</button><button class="sm" ${i < ordr.length - 1 ? '' : 'disabled'} onclick="moveGrp(${i},1)">↓</button></div>`).join('') + `<hr><b>إضافة قسم مخصص</b><div class="row"><button onclick="addBlock('table')">+ جدول</button><button onclick="addBlock('photos')">+ عنوان وصور</button><button onclick="addBlock('divider')">+ صفحة عنوان</button></div><p class="hint">الأقسام المخصصة تظهر هنا في الترتيب، وفي المعاينة وPDF وPowerPoint وWord.</p>`;
+  const AR = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); const gsec = { mp: () => { const a = nn++; return sec('sx', AR(a) + '. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', AR(a) + '-أ. الكادر الفني', s2); }, qty: () => sec('sq', AR(nn++) + '. الكميات المنفذة', sQ), sup: () => sec('s3', AR(nn++) + '. التوريدات', s3), works: () => sec('s4', AR(nn++) + '. الأعمال المنفذة', s4), pages: () => sec('s5', AR(nn++) + '. صفحات إضافية (حرة)', s5) };
+  const mid = ordr.map(k => { if (gsec[k]) return gsec[k](); const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); if (bi < 0) return ''; const b = S.blocks[bi]; return sec('b_' + b.id, AR(nn++) + '. ' + esc(b.title || BTYPES[b.type]) + ' (' + BTYPES[b.type] + ')', blockUI(b, bi)); }).join('');
+  ed.innerHTML = sec('sp', '٠. إعداد الصفحة (الورقة / الاتجاه / الهوامش)', sP) + sec('s1', '١. بيانات التقرير', s1) + sec('so', 'ترتيب صفحات التقرير', so) + mid + sec('s6', AR(nn++) + '. التقارير المحفوظة', sS) + sec('s7', AR(nn++) + '. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', AR(nn++) + '. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
   refreshSaved();
   ed.scrollTop = edTop;
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
@@ -901,6 +935,7 @@ async function exportDOCX_() {
     const dx = st.heroDx || 0;
     if (r) ch.push(new D.Paragraph({ alignment: dx > 15 ? D.AlignmentType.RIGHT : dx < -15 ? D.AlignmentType.LEFT : D.AlignmentType.CENTER, spacing: { before: 200 }, children: [r] }));
   }
+  const GM = {}; GM.mp = ch.length;
   // manpower (imported sheet)
   if (useGrid()) {
     const g = S.manpower.grid, L = gridLayout(), meta = L.pop(), sh = st.sheet || {};
@@ -969,6 +1004,7 @@ async function exportDOCX_() {
       ch.push(table(rows));
     }
   }
+  GM.qty = ch.length;
   if (qtyRows().length) {
     ch.push(para('الكميات المنفذة', { bold: true, size: 36, brk: true }));
     const hd = ['م', 'البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], w = [7, 43, 14, 18, 18];
@@ -976,12 +1012,14 @@ async function exportDOCX_() {
     qtyRows().forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.item, r.unit, r.qty, r.total].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
     ch.push(table(rows));
   }
+  GM.sup = ch.length;
   for (const sp of S.supplies) {
     ch.push(para('التوريدات الخاصة بالمشروع', { bold: true, size: 36, brk: true }));
     ch.push(await (async () => { const ph = sp.photos.filter(Boolean); return photosTable(ph, ph.length === 1 ? 1 : (ph.length === 2 || ph.length === 4 ? 2 : 3), ph.length === 1 ? 300 : (ph.length === 2 || ph.length === 4 ? 230 : 150), ph.length === 1 ? 420 : 260, plOf(sp), 6); })());
     ch.push(para(sp.material || '', { bold: true, size: 30 }));
     if (sp.supplier) ch.push(para('المورد: ' + sp.supplier, { size: 26 }));
   }
+  GM.works = ch.length;
   if (S.works.length) ch.push(para('الأعمال المنفذة بالمشروع', { bold: true, size: 44, brk: true, before: 1500 }));
   for (const w of S.works) {
     const ph = w.photos.filter(Boolean);
@@ -994,11 +1032,26 @@ async function exportDOCX_() {
       new D.TableRow({ children: [cell('المبنى', { w: 20, fill: 'E6E1D9', bold: true }), cell(w.building, { w: 20 }), cell(w.floor, { w: 25 }), cell(w.location, { w: 35 })] })
     ]));
   }
-  for (const pg of (S.pages || [])) {
+  GM.pages = ch.length;
+  const addWPage = async pg => {
     ch.push(para(pg.title || '', { bold: true, size: 36, brk: true }));
     (pg.text || '').split('\n').forEach(l => ch.push(para(l, { size: 26, align: D.AlignmentType.RIGHT })));
-    const ph = pg.photos.filter(Boolean); if (ph.length) ch.push(await photosTable(ph, ph.length === 1 ? 1 : 2, ph.length === 1 ? 320 : 230, 300, plOf(pg), 6));
+    const ph = (pg.photos || []).filter(Boolean); if (ph.length) ch.push(await photosTable(ph, ph.length === 1 ? 1 : 2, ph.length === 1 ? 320 : 230, 300, plOf(pg), 6));
+  };
+  for (const pg of (S.pages || [])) await addWPage(pg);
+  for (const b of (S.blocks || [])) {
+    GM['b:' + b.id] = ch.length;
+    if (b.type === 'table') {
+      const cols = b.cols && b.cols.length ? b.cols : [''], w = Math.floor(90 / cols.length);
+      ch.push(para(b.title || '', { bold: true, size: 36, brk: true }));
+      ch.push(table([new D.TableRow({ children: [cell('م', { w: 10, fill: '2B2B2B', bold: true })].concat(cols.map(c => cell(c, { w, fill: 'E6E1D9', bold: true }))) })].concat((b.rows || []).map((r, i) => new D.TableRow({ children: [cell(String(i + 1), { w: 10 })].concat(cols.map((c, k) => cell(r[k] == null ? '' : String(r[k]), { w }))) })))));
+    } else if (b.type === 'divider') {
+      ch.push(para(b.title || '', { bold: true, size: 44, brk: true, before: 1500 }));
+      (b.text || '').split('\n').forEach(l => ch.push(para(l, { size: 26 })));
+    } else await addWPage(b);
   }
+  GM.end = ch.length;
+  { const r = reorderGroups(ch, GM); ch.length = 0; r.forEach(x => ch.push(x)); }
   ch.push(para('نهاية التقرير اليومي', { bold: true, size: 44, brk: true, before: 1500 }));
   ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
   // header logos
@@ -1049,36 +1102,36 @@ async function impBlobImg(z, path) {
   const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : ext === 'bmp' ? 'image/bmp' : 'image/jpeg';
   try { const b = await f.async('blob'); return await readImg(new File([b], 'i.' + ext, { type: mime }), 1400, ext === 'png'); } catch (e) { return null; }
 }
-const relMap = async (z, p) => { const f = z.file(p); const m = {}; if (!f) return m; const d = new DOMParser().parseFromString(await f.async('string'), 'application/xml'); [...d.getElementsByTagName('Relationship')].forEach(r => { m[r.getAttribute('Id')] = r.getAttribute('Target'); }); return m; };
+const relMap = async (z, p) => { const f = z.file(p); const m = {}; if (!f) return m; const d = new DOMParser().parseFromString(await f.async('string'), 'application/xml'); [...(d.getElementsByTagName ? d.getElementsByTagName('Relationship') : [])].forEach(r => { m[r.getAttribute('Id')] = r.getAttribute('Target'); }); return m; };
 const xmlP = async (z, p) => { const f = z.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
-const ln = (el, n) => [...el.getElementsByTagName('*')].filter(e => e.localName === n);
-const kids = (el, n) => [...el.children].filter(e => e.localName === n);
-function paraText(p) { let s = ''; (function w(n) { for (const c of n.children) { if (c.localName === 't') s += c.textContent; else if (c.localName === 'br' || c.localName === 'tab') s += ' '; else if (c.localName === 'fld' || c.localName === 'r' || c.localName === 'hyperlink' || c.localName === 'smartTag' || c.localName === 'ins' || c.localName === 'sdt' || c.localName === 'sdtContent' || c.localName === 'fldSimple') w(c); } })(p); return s.replace(/\s+/g, ' ').trim(); }
+const ln = (el, n) => el && el.getElementsByTagName ? [...el.getElementsByTagName('*')].filter(e => e.localName === n) : [];
+const kids = (el, n) => el && el.children ? [...el.children].filter(e => e.localName === n) : [];
+function paraText(p) { let s = ''; (function w(n) { if (!n || !n.children) return; for (const c of n.children) { if (c.localName === 't') s += c.textContent; else if (c.localName === 'br' || c.localName === 'tab') s += ' '; else if (c.localName === 'fld' || c.localName === 'r' || c.localName === 'hyperlink' || c.localName === 'smartTag' || c.localName === 'ins' || c.localName === 'sdt' || c.localName === 'sdtContent' || c.localName === 'fldSimple') w(c); } })(p); return s.replace(/\s+/g, ' ').trim(); }
 const resolveMedia = (base, t) => { if (!t) return ''; if (t.startsWith('/')) return t.slice(1); const parts = base.split('/'); parts.pop(); t.split('/').forEach(s => { if (s === '..') parts.pop(); else if (s !== '.') parts.push(s); }); return parts.join('/'); };
 // --- PPTX -> pages
 async function pptxPages(z) {
-  const pres = await xmlP(z, 'ppt/presentation.xml'), sz = ln(pres, 'sldSz')[0], SW = +sz.getAttribute('cx'), SH = +sz.getAttribute('cy');
-  const prel = await relMap(z, 'ppt/_rels/presentation.xml.rels'); let order = ln(pres, 'sldId').map(e => prel[e.getAttribute('r:id')]).filter(Boolean).map(t => resolveMedia('ppt/presentation.xml', t));
+  const pres = await xmlP(z, 'ppt/presentation.xml'), sz = ln(pres, 'sldSz')[0], SW = sz ? +sz.getAttribute('cx') || 9144000 : 9144000, SH = sz ? +sz.getAttribute('cy') || 6858000 : 6858000;
+  const prel = await relMap(z, 'ppt/_rels/presentation.xml.rels'); let order = ln(pres, 'sldId').map(e => prel[e.getAttribute('r:id') || e.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')]).filter(Boolean).map(t => resolveMedia('ppt/presentation.xml', t));
   if (!order.length) order = Object.keys(z.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
   const pages = [];
   for (const sp of order) {
-    const d = await xmlP(z, sp); if (!d) continue; const rels = await relMap(z, sp.replace('slides/', 'slides/_rels/') + '.rels'), tree = ln(d, 'spTree')[0], pg = { texts: [], tables: [], pics: [], shapes: [] };
-    const geo = el => { const x = ln(el, 'xfrm')[0]; if (!x) return null; const o = ln(x, 'off')[0], e = ln(x, 'ext')[0]; if (!o || !e) return null; return { x: +o.getAttribute('x') / SW, y: +o.getAttribute('y') / SH, w: +e.getAttribute('cx') / SW, h: +e.getAttribute('cy') / SH }; };
-    const walk = el => { for (const c of el.children) {
+    let d; try { d = await xmlP(z, sp); } catch (e) { d = null; } if (!d || !d.documentElement || d.documentElement.localName === 'parsererror') { pages.push({ texts: [], tables: [], pics: [], shapes: [], bad: true }); continue; } const rels = await relMap(z, sp.replace('slides/', 'slides/_rels/') + '.rels').catch(() => ({})), tree = ln(d, 'spTree')[0] || d.documentElement, pg = { texts: [], tables: [], pics: [], shapes: [] };
+    const geo = el => { const x = ln(el, 'xfrm')[0]; if (!x) return null; const o = ln(x, 'off')[0], e = ln(x, 'ext')[0]; if (!o || !e) return null; if (!+e.getAttribute('cx') && !+e.getAttribute('cy')) return null; return { x: +o.getAttribute('x') / SW, y: +o.getAttribute('y') / SH, w: +e.getAttribute('cx') / SW, h: +e.getAttribute('cy') / SH }; };
+    const walk = el => { if (!el || !el.children) return; for (const c of el.children) {
       if (c.localName === 'sp') { const ps = ln(c, 'p').map(paraText).filter(x => x && !/^صفحة\s*\d+\s*من\s*\d+$/.test(x)); if (ps.length) pg.shapes.push({ g: geo(c), ps }); }
       else if (c.localName === 'pic') { const b = ln(c, 'blip')[0]; const id = b && (b.getAttribute('r:embed') || b.getAttribute('embed')); if (id && rels[id]) pg.pics.push({ g: geo(c), path: resolveMedia(sp, rels[id]) }); }
       else if (c.localName === 'graphicFrame') { const t = ln(c, 'tbl')[0]; if (t) pg.tables.push({ g: geo(c), rows: ln(t, 'tr').map(tr => kids(tr, 'tc').map(tc => ln(tc, 'p').map(paraText).filter(Boolean).join(' '))) }); }
       else if (c.localName === 'grpSp') walk(c); } };
-    walk(tree); pages.push(pg);
+    try { walk(tree); } catch (e) { pg.bad = true; } pages.push(pg);
   }
   return pages;
 }
 // --- DOCX -> pages
 async function docxPages(z) {
-  const doc = await xmlP(z, 'word/document.xml'), rels = await relMap(z, 'word/_rels/document.xml.rels'), body = ln(doc, 'body')[0], pages = []; let cur = { texts: [], tables: [], pics: [], shapes: [] };
+  const doc = await xmlP(z, 'word/document.xml'); if (!doc) throw new Error('لا يوجد word/document.xml في الملف'); const rels = await relMap(z, 'word/_rels/document.xml.rels'), body = ln(doc, 'body')[0] || (doc && doc.documentElement), pages = []; let cur = { texts: [], tables: [], pics: [], shapes: [] };
   const push = () => { if (cur.texts.length || cur.tables.length || cur.pics.length) pages.push(cur); cur = { texts: [], tables: [], pics: [], shapes: [] }; };
   const blips = el => ln(el, 'blip').map(b => b.getAttribute('r:embed')).filter(id => id && rels[id]).map(id => ({ g: null, path: resolveMedia('word/document.xml', rels[id]) }));
-  for (const c of body.children) {
+  for (const c of (body && body.children ? body.children : [])) {
     if (c.localName === 'p') {
       const pb = ln(c, 'pageBreakBefore').length > 0; if (pb) push();
       const t = paraText(c); if (t) cur.texts.push(t); blips(c).forEach(p => cur.pics.push(p));
@@ -1119,10 +1172,12 @@ async function importOffice(file) {
   pages.forEach(p => new Set(p.pics.map(q => sigOf[q.path])).forEach(k => { sigCnt[k] = (sigCnt[k] || 0) + 1; })); const rep3 = q => sigCnt[sigOf[q.path]] >= 3 && pages.length >= 4;
   if (!wmPath) { const c = pages.flatMap(p => p.pics).filter(q => rep3(q) && q.g && q.g.w > 0.4 && q.g.h > 0.15).sort((a, b) => b.g.w * b.g.h - a.g.w * a.g.h)[0]; if (c) wmPath = c.path; }
   const isWm = q => q.path === wmPath || (wmPath && sigOf[q.path] === sigOf[wmPath]);
-  const photoPics = p => { let a = p.pics.filter(q => !isWm(q) && !rep3(q)); if (isP) a = a.filter(q => q.g && q.g.w < 0.97 && !(q.g.y < 0.1 && q.g.h < 0.15) && !(q.g.w > 0.8 && q.g.h < 0.1) && q.g.w * q.g.h > 0.01); if (isP) { a.sort((m, n) => (Math.abs(m.g.y - n.g.y) > 0.06 ? m.g.y - n.g.y : (n.g.x - m.g.x))); } return a; };
+  const photoPics = p => { let a = p.pics.filter(q => !isWm(q) && !rep3(q)); if (isP) a = a.filter(q => !q.g || (q.g.w < 0.97 && !(q.g.y < 0.1 && q.g.h < 0.15) && !(q.g.w > 0.8 && q.g.h < 0.1) && q.g.w * q.g.h > 0.01)); if (isP) { a.sort((m, n) => !m.g || !n.g ? 0 : (Math.abs(m.g.y - n.g.y) > 0.06 ? m.g.y - n.g.y : (n.g.x - m.g.x))); } return a; };
   const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i]; say('جاري الاستيراد: الصفحة ' + (i + 1) + ' من ' + pages.length + ' ...'); await new Promise(r => setTimeout(r, 0));
+    if (p.bad) { rep.skipped.push('صفحة ' + (i + 1) + ': ملف الصفحة تالف أو غير مفهوم'); continue; }
+    try {
     const all = p.shapes.flatMap(s => s.ps).concat(p.texts), allN = all.map(impNorm).join(' | ');
     const info = impInfo(p.tables);
     if (i === 0 && !info && !/التوريدات/.test(allN)) { // cover
@@ -1155,10 +1210,11 @@ async function importOffice(file) {
     if (/اليد العامله/.test(allN)) { rep.skipped.push('صفحة ' + (i + 1) + ': جدول العمالة مدمج كصورة أو كائن (لا يمكن قراءته) استخدم استيراد Excel'); continue; }
     const ph = await readPics(photoPics(p)); if (ph.length) { const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: lines[0] || '', text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; }
     else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': لا صور ولا بيانات مفهومة');
+    } catch (e) { console.warn(e); rep.skipped.push('صفحة ' + (i + 1) + ': تعذرت قراءتها (' + (e && e.message || e) + ')'); }
   }
   if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
   if (works.length) S.works = works; if (supplies.length) S.supplies = supplies; if (extra.length) S.pages = extra;
   save(); hCapture(); renderAll(); window.__impRep = rep;
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
-  say('✔ تم الاستيراد بنجاح\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + (rep.cover ? 1 : 0) ? 'ok' : 'err');
+  say((rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err');
 }
