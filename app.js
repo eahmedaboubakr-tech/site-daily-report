@@ -6,7 +6,7 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '' }, manpower: { rows: [], image: '' }, qty: [], supplies: [], works: [], pages: [] });
+const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '' }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [] });
 let S = blank();
 const openSet = new Set(['s1']);
 
@@ -84,6 +84,39 @@ function photoGrid(s, chunk, ay, ah) {
   else { const h = rh(2), first = 3, second = n - 3;
     for (let i = 0; i < n; i++) { const r = Math.floor(i / 3), inRow = r === 0 ? first : second, c = i % 3, off = (3 - inRow) * 348 / 2; s.els.push(I(30 + off + c * 348, ay + r * (h + g), 336, h, chunk[i], { r: 14, shadow: true })); } }
 }
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? 0 : n; };
+function mpTables() { // [{title, cols:[[h,w]], rows:[[...]], foot:[[...]]}]
+  const mp = S.manpower, out = [];
+  if ((mp.labor || []).length) {
+    const rows = mp.labor.map((r, i) => [String(i + 1), r.item || '', r.contractor || '', r.count === '' || r.count == null ? '' : String(r.count), r.place || '']);
+    const by = {}; mp.labor.forEach(r => { const k = (r.contractor || '—').trim(); by[k] = (by[k] || 0) + num(r.count); });
+    const tot = mp.labor.reduce((a, r) => a + num(r.count), 0);
+    const foot = Object.keys(by).map(k => ['', 'إجمالي ' + k, '', String(by[k]), '']).concat([['', 'إجمالي العمالة', '', String(tot), '']]);
+    out.push({ title: 'بيان أعداد اليد العاملة بالموقع', cols: [['م', 50], ['البند', 400], ['المقاول', 200], ['العدد', 90], ['مكان العمل', 280]], rows, foot });
+  }
+  if ((mp.staff || []).length) {
+    const tot = mp.staff.reduce((a, r) => a + num(r.count), 0), lab = (mp.labor || []).reduce((a, r) => a + num(r.count), 0), eq = (mp.equip || []).reduce((a, r) => a + num(r.count), 0);
+    out.push({ title: 'الكادر الإداري والهندسي', cols: [['م', 70], ['التخصص', 700], ['العدد', 250]], rows: mp.staff.map((r, i) => [String(i + 1), r.role || '', String(r.count == null ? '' : r.count)]),
+      foot: [['', 'إجمالي الكادر الإداري والهندسي', String(tot)], ['', 'إجمالي العمالة', String(lab)], ['', 'الإجمالي العام (الكادر + العمالة)', String(tot + lab)], ['', 'عدد المعدات', String(eq)]] });
+  }
+  const eqs = (mp.equip || []).filter(r => num(r.count) > 0);
+  if (eqs.length) out.push({ title: 'المعدات بالموقع', cols: [['م', 70], ['المعدة / الماكينة', 700], ['العدد', 250]], rows: eqs.map((r, i) => [String(i + 1), r.name || '', String(r.count)]), foot: [['', 'إجمالي المعدات', String(eqs.reduce((a, r) => a + num(r.count), 0))]] });
+  return out;
+}
+function tablePages(t) {
+  const per = 18, rh = 56, pages = [], rows = t.rows;
+  const n = Math.max(1, Math.ceil((rows.length + t.foot.length) / per));
+  const all = rows.map(r => ({ r })).concat(t.foot.map(r => ({ r, foot: true })));
+  for (let p = 0; p < n; p++) {
+    const s = { els: [] }; let y = 270;
+    s.els.push(T(20, 150, W - 40, 90, t.title, { size: 42, bold: true }));
+    const draw = (cells, fill, bold, color) => { let x = 30 + 1020; t.cols.forEach((c, i) => { x -= c[1]; tableCell(s.els, x, y, c[1], rh, cells[i] == null ? '' : cells[i], { fill, text: { bold, color: color || '#222', size: ((cells[i] || '').length > 70 ? 14 : (cells[i] || '').length > 36 ? 17 : 22) } }); }); y += rh; };
+    draw(t.cols.map(c => c[0]), COL.dark, true, '#fff');
+    all.slice(p * per, (p + 1) * per).forEach((o, i) => o.foot ? draw(o.r, COL.sand, true) : draw(o.r, i % 2 ? COL.grey : '#fff', false));
+    headerEls(s); pages.push(s);
+  }
+  return pages;
+}
 function buildSlides() {
   const st = S.settings, out = [];
   // cover
@@ -96,6 +129,7 @@ function buildSlides() {
     headerEls(s); out.push(s); }
   // manpower
   const mp = S.manpower;
+  mpTables().forEach(t => tablePages(t).forEach(sl => out.push(sl)));
   if (mp.image || mp.rows.length) {
     const rowsPer = 17, pages = mp.image ? 1 : Math.max(1, Math.ceil(mp.rows.length / rowsPer));
     for (let p = 0; p < pages; p++) {
@@ -274,8 +308,14 @@ function renderEditor() {
    <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة صف</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
    <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>
    <label>أو ارفع صورة لجدول اليد العاملة (بدل الجدول)</label><div class="row">${mp.image ? `<img src="${mp.image}" style="height:40px"><button class="sm red" onclick="S.manpower.image='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('manpower.image',this.files[0],false,2000)"></div>`;
+  const mpx = S.manpower;
+  const sX = `<div class="row"><button onclick="document.getElementById('xf').click()">استيراد تلقائي (تنسيق تقرير العمالة والمعدات)</button></div><input id="xf" type="file" accept=".xlsx,.xls" hidden onchange="importFile('sheet',this.files[0]);this.value=''">
+   <div class="row"><button class="dark" onclick="document.getElementById('xm').click()">استيراد من أي ملف (اختيار الأعمدة)</button></div><input id="xm" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'labor');this.value=''"><p class="hint">يقرأ ملف تقرير العمالة والمعدات بنفس تنسيقه: الكادر الإداري والهندسي، العمالة بالمقاول ومكان العمل، والمعدات. بعد الاستيراد تقدر تعدّل كل رقم هنا.</p>
+   <b>الكادر الإداري والهندسي</b>` + (mpx.staff || []).map((r, i) => `<div class="row">${inp(`manpower.staff.${i}.role`, r.role, 'التخصص')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.staff.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.staff',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.staff.push({role:'',count:''});save();renderAll()">+ إضافة</button>
+   <br><br><b>العمالة</b>` + (mpx.labor || []).map((r, i) => `<div class="card"><div class="row">${inp(`manpower.labor.${i}.item`, r.item, 'البند')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.labor.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.labor',${i})">×</button></div><div class="row">${inp(`manpower.labor.${i}.contractor`, r.contractor, 'المقاول')}${inp(`manpower.labor.${i}.place`, r.place, 'مكان العمل')}</div></div>`).join('') + `<button class="sm" onclick="S.manpower.labor.push({item:'',contractor:'',count:'',place:''});save();renderAll()">+ إضافة بند عمالة</button>
+   <br><br><b>المعدات</b>` + (mpx.equip || []).map((r, i) => `<div class="row">${inp(`manpower.equip.${i}.name`, r.name, 'المعدة')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.equip.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.equip',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.equip.push({name:'',count:''});save();renderAll()">+ إضافة معدة</button>`;
   const qy = S.qty || [];
-  const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('qty',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
+  const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف (اختيار الأعمدة)</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'qty');this.value=''"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
   const sS = `<div class="row"><button onclick="saveReport()">حفظ تقرير اليوم</button></div><div id="savedList" class="hint">...</div>`;
   const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inp(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files,2)"><div class="hint">حتى صورتين</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
   const s4 = `<datalist id="cats">${CATS.map(c => `<option value="${c}">`).join('')}</datalist>` + S.works.map((w, i) => `<div class="card"><div class="row"><b>عمل ${i + 1}</b><button class="sm" onclick="mv('works',${i},-1)">↑</button><button class="sm" onclick="mv('works',${i},1)">↓</button><button class="sm" onclick="dup(${i})">نسخ</button><button class="sm red" onclick="del('works',${i})">×</button></div>
@@ -289,7 +329,7 @@ function renderEditor() {
     <label>عنوان الصفحة</label>${inp(`pages.${i}.title`, pg.title, 'مثال: ملاحظات الموقع')}
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
-  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('s2', '٢. اليد العاملة', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`);
+  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('sx', '٢. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', '٢-أ. جدول يد عاملة بسيط (بديل)', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`);
   refreshSaved();
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
@@ -327,13 +367,38 @@ async function refreshSaved() {
 }
 async function openSaved(k) { const a = await listSaved(); if (!a[k]) return; await saveReport(); S = Object.assign(blank(), a[k]); save(); renderAll(); toast('تم فتح تقرير ' + fmtDate(k)); }
 async function delSaved(k) { if (!confirm('حذف التقرير المحفوظ؟')) return; const a = await listSaved(); delete a[k]; await DB.set('saved', a); refreshSaved(); }
+function parseSheet(g) {
+  const nz = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  let hr = g.findIndex(r => r.some(c => nz(c) === 'التخصص')); if (hr < 0) return null;
+  const h = g[hr].map(nz); let end = g.length;
+  const colHas = (c, re) => g.slice(hr + 1).some(r => re.test(nz(r[c])));
+  const stopRow = (c) => { for (let i = hr + 1; i < g.length; i++) if (/^(المجموع|ملخص|إجمالي|اجمالي)/.test(nz(g[i][c]))) return i; return g.length; };
+  const res = { staff: [], labor: [], equip: [], project: nz((g[hr - 3] || []).find(c => nz(c)) || '') };
+  const sc = h.indexOf('التخصص'), se = stopRow(sc);
+  for (let i = hr + 1; i < se; i++) { const role = nz(g[i][sc]); if (role) res.staff.push({ role, count: nz(g[i][sc + 1]) }); }
+  h.forEach((t, c) => { if (t === 'البند') { const e = stopRow(c); for (let i = hr + 1; i < e; i++) { const item = nz(g[i][c]); if (item) res.labor.push({ item, contractor: nz(g[i][c + 1]), count: nz(g[i][c + 2]), place: nz(g[i][c + 3]) }); } } });
+  h.forEach((t, c) => { if (/^معدة|^معدات/.test(t)) { const e = stopRow(c); for (let i = hr + 1; i < e; i++) { const name = nz(g[i][c]); if (name) res.equip.push({ name, count: nz(g[i][c + 1]) }); } } });
+  return res;
+}
 const norm = v => String(v == null ? '' : v).trim();
 function pickCol(head, keys, fallback) { const i = head.findIndex(h => keys.some(k => norm(h).toLowerCase().includes(k))); return i >= 0 ? i : fallback; }
 async function importFile(kind, f) {
   if (!f) return; if (typeof XLSX === 'undefined') return toast('تعذر تحميل مكتبة Excel');
+  if (kind === 'sheet') {
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); let res = null;
+      for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) break; }
+      if (!res) return toast('ما لقيتش تنسيق العمالة والمعدات في الملف');
+      S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip;
+      if (res.project && !S.settings.project) S.settings.project = res.project;
+      save(); renderAll(); toast('تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة'); openSet.add('sx'); renderEditor();
+    } catch (e) { console.error(e); toast('تعذر قراءة الملف'); }
+    return;
+  }
   try {
     const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).filter(r => r.some(c => norm(c)));
     if (rows.length < 2) return toast('الملف فاضي أو ما فيهوش صفوف');
+    if (kind === 'sheet') return;
     const head = rows[0], data = rows.slice(1);
     if (kind === 'mp') { const a = pickCol(head, ['مسمى', 'وظيف', 'role'], 0), b = pickCol(head, ['شركة', 'مقاول', 'company'], 1), c = pickCol(head, ['عدد', 'count'], 2);
       S.manpower.rows = data.map(r => ({ role: norm(r[a]), company: norm(r[b]), count: norm(r[c]) })).filter(r => r.role); }
@@ -345,6 +410,71 @@ async function importFile(kind, f) {
 function downloadTemplate(kind) {
   const d = kind === 'mp' ? [['المسمى الوظيفي', 'الشركة', 'العدد'], ['عامل لياسة', 'مقاول الباطن', 10], ['دهان', 'مقاول الباطن', 5]] : [['البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], ['لياسة', 'م2', 120, 800], ['بلاط', 'م2', 60, 300]];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), 'Sheet1'); XLSX.writeFile(wb, kind === 'mp' ? 'نموذج-اليد-العاملة.xlsx' : 'نموذج-الكميات.xlsx');
+}
+
+
+/* ---------- column mapper (any Excel/CSV layout) ---------- */
+const TARGETS = {
+  labor: { name: 'العمالة (بند / مقاول / عدد / مكان)', path: 'manpower.labor', fields: [['item', 'البند', ['بند', 'وصف', 'عمل', 'item']], ['contractor', 'المقاول', ['مقاول', 'شركة', 'contractor', 'company']], ['count', 'العدد', ['عدد', 'count', 'qty']], ['place', 'مكان العمل', ['مكان', 'موقع', 'منطقة', 'place']]] },
+  staff: { name: 'الكادر الإداري والهندسي', path: 'manpower.staff', fields: [['role', 'التخصص / المسمى', ['تخصص', 'مسمى', 'وظيف', 'role']], ['count', 'العدد', ['عدد', 'count']]] },
+  equip: { name: 'المعدات', path: 'manpower.equip', fields: [['name', 'المعدة', ['معد', 'ماكين', 'equip']], ['count', 'العدد', ['عدد', 'count']]] },
+  qty: { name: 'الكميات', path: 'qty', fields: [['item', 'البند', ['بند', 'وصف', 'item']], ['unit', 'الوحدة', ['وحد', 'unit']], ['qty', 'كمية اليوم', ['يوم', 'كمي', 'qty']], ['total', 'الإجمالي', ['إجمالي', 'اجمالي', 'تراكم', 'total']]] },
+  mp: { name: 'جدول يد عاملة بسيط', path: 'manpower.rows', fields: [['role', 'المسمى الوظيفي', ['مسمى', 'وظيف', 'role']], ['company', 'الشركة', ['شركة', 'مقاول', 'company']], ['count', 'العدد', ['عدد', 'count']]] }
+};
+let MAP = null;
+const colName = i => { let n = '', k = i + 1; while (k > 0) { const m = (k - 1) % 26; n = String.fromCharCode(65 + m) + n; k = Math.floor((k - 1) / 26); } return n; };
+async function openMapper(file, target) {
+  if (!file) return; if (typeof XLSX === 'undefined') return toast('تعذر تحميل مكتبة Excel');
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const grids = wb.SheetNames.map(nm => { const ws = wb.Sheets[nm]; if (!ws['!ref']) return []; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); });
+    MAP = { names: wb.SheetNames, grids, sheet: 0, hdr: 0, target: target || 'labor', cols: {}, stop: true };
+    autoHeader(); autoCols(); drawMapper();
+  } catch (e) { console.error(e); toast('تعذر قراءة الملف'); }
+}
+function autoHeader() {
+  const g = MAP.grids[MAP.sheet] || [], kw = TARGETS[MAP.target].fields.flatMap(f => f[2]); let best = -1, bi = 0;
+  g.slice(0, 30).forEach((r, i) => { const sc = r.filter(c => { const t = norm(c).toLowerCase(); return t && t.length < 40 && kw.some(w => t.includes(w)); }).length; if (sc > best) { best = sc; bi = i; } });
+  MAP.hdr = best > 0 ? bi : Math.max(0, g.findIndex(r => r.filter(c => norm(c)).length >= 2));
+}
+function autoCols() {
+  const g = MAP.grids[MAP.sheet] || [], h = (g[MAP.hdr] || []).map(norm), T = TARGETS[MAP.target];
+  const key = MAP.target + '|' + h.join('|'); let saved = null; try { saved = (JSON.parse(localStorage.getItem('dr_maps') || '{}'))[key]; } catch (e) { }
+  MAP.cols = {}; T.fields.forEach((f, k) => { if (saved && saved[f[0]] != null) MAP.cols[f[0]] = saved[f[0]]; else { const i = h.findIndex(x => f[2].some(w => x.toLowerCase().includes(w))); MAP.cols[f[0]] = i >= 0 ? i : ''; } });
+}
+function mappedRows() {
+  const g = MAP.grids[MAP.sheet] || [], T = TARGETS[MAP.target], out = [], sc = MAP.cols[T.fields[0][0]];
+  for (let i = MAP.hdr + 1; i < g.length; i++) {
+    const r = g[i];
+    if (MAP.stop && r.some(c => /^(المجموع|إجمالي|اجمالي|ملخص)/.test(norm(c)))) break;
+    const o = {}; T.fields.forEach(f => { const c = MAP.cols[f[0]]; o[f[0]] = c === '' || c == null ? '' : norm(r[c]); });
+    if (o[T.fields[0][0]]) out.push(o);
+  }
+  return out;
+}
+function drawMapper() {
+  let ov = document.getElementById('mapper'); if (!ov) { ov = document.createElement('div'); ov.id = 'mapper'; ov.style.cssText = 'position:fixed;inset:0;background:#000a;z-index:60;overflow:auto;padding:14px'; document.body.appendChild(ov); }
+  const g = MAP.grids[MAP.sheet] || [], h = g[MAP.hdr] || [], T = TARGETS[MAP.target], ncol = Math.max(0, ...g.slice(0, 60).map(r => r.length));
+  const opts = sel => `<option value="">— لا شيء —</option>` + Array.from({ length: ncol }, (_, i) => `<option value="${i}" ${String(sel) === String(i) ? 'selected' : ''}>${colName(i)}: ${esc(norm(h[i]).slice(0, 30))}</option>`).join('');
+  const rows = mappedRows().slice(0, 6);
+  ov.innerHTML = `<div style="background:#fff;max-width:640px;margin:0 auto;border-radius:12px;padding:14px">
+   <h3 style="margin:0 0 8px">استيراد من ملف: اختيار الأعمدة</h3>
+   <label>الصفحة (Sheet)</label><select onchange="MAP.sheet=+this.value;autoHeader();autoCols();drawMapper()">${MAP.names.map((n, i) => `<option value="${i}" ${i === MAP.sheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+   <label>يتم استيراده كـ</label><select onchange="MAP.target=this.value;autoHeader();autoCols();drawMapper()">${Object.keys(TARGETS).map(k => `<option value="${k}" ${k === MAP.target ? 'selected' : ''}>${TARGETS[k].name}</option>`).join('')}</select>
+   <label>رقم صف العناوين في الملف</label><input type="number" min="1" value="${MAP.hdr + 1}" onchange="MAP.hdr=Math.max(0,+this.value-1);autoCols();drawMapper()">
+   ${T.fields.map(f => `<label>${f[1]}</label><select onchange="MAP.cols['${f[0]}']=this.value;drawMapper()">${opts(MAP.cols[f[0]])}</select>`).join('')}
+   <label><input type="checkbox" ${MAP.stop ? 'checked' : ''} onchange="MAP.stop=this.checked;drawMapper()"> التوقف عند صف "المجموع / الإجمالي"</label>
+   <div class="hint">معاينة (أول ${rows.length} صفوف من ${mappedRows().length}):</div>
+   <div style="overflow:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">${rows.map(r => `<tr>${T.fields.map(f => `<td style="border:1px solid #ccc;padding:3px">${esc(r[f[0]])}</td>`).join('')}</tr>`).join('') || '<tr><td>لا توجد صفوف، راجع الأعمدة</td></tr>'}</table></div>
+   <div class="row" style="margin-top:10px"><button onclick="applyMap(false)">استبدال البيانات الحالية</button><button class="dark" onclick="applyMap(true)">إضافة للموجود</button><button class="red" onclick="closeMapper()">إلغاء</button></div></div>`;
+}
+function closeMapper() { const o = document.getElementById('mapper'); if (o) o.remove(); MAP = null; }
+function applyMap(add) {
+  const T = TARGETS[MAP.target], rows = mappedRows(); if (!rows.length) return toast('مفيش صفوف للاستيراد');
+  const k = T.path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]];
+  const last = k[k.length - 1]; o[last] = add ? (o[last] || []).concat(rows) : rows;
+  const g = MAP.grids[MAP.sheet] || [], hs = (g[MAP.hdr] || []).map(norm); try { const m = JSON.parse(localStorage.getItem('dr_maps') || '{}'); m[MAP.target + '|' + hs.join('|')] = MAP.cols; localStorage.setItem('dr_maps', JSON.stringify(m)); } catch (e) { }
+  const n = rows.length; closeMapper(); save(); openSet.add(MAP === null ? 'sx' : 'sx'); renderAll(); toast('تم استيراد ' + n + ' صف (والتنسيق اتحفظ للمرة الجاية)');
 }
 
 /* ---------- init ---------- */
@@ -377,7 +507,16 @@ async function exportDOCX() {
   if (st.project) ch.push(para(st.project, { bold: true, size: 40 }));
   ch.push(para(fmtDate(st.date), { bold: true, size: 32, color: '555555' }));
   if (st.hero) { const r = await pic(st.hero, 520, 420); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 200 }, children: [r] })); }
-  // manpower
+  // manpower (imported sheet)
+  for (const t of mpTables()) {
+    ch.push(para(t.title, { bold: true, size: 36, brk: true }));
+    const tw = t.cols.reduce((a, c) => a + c[1], 0), w = t.cols.map(c => Math.round(c[1] / tw * 100));
+    const rows = [new D.TableRow({ tableHeader: true, children: t.cols.map((c, i) => cell(c[0], { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })];
+    t.rows.forEach((r, i) => rows.push(new D.TableRow({ children: r.map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
+    t.foot.forEach(r => rows.push(new D.TableRow({ children: r.map((v, k) => cell(v, { w: w[k], fill: 'B8A58C', bold: true })) })));
+    ch.push(table(rows));
+  }
+  // manpower (simple)
   const mp = S.manpower;
   if (mp.image || mp.rows.length) {
     ch.push(para('بيان أعداد اليد العاملة بالموقع', { bold: true, size: 36, brk: true }));
