@@ -1,0 +1,302 @@
+'use strict';
+/* Daily site report builder. Everything runs in the browser. Nothing is uploaded anywhere. */
+const W = 1080, H = 1440;
+const CATS = ['الأعمال المعمارية', 'الأعمال الإنشائية', 'الأعمال الميكانيكية', 'الأعمال الكهربائية', 'أعمال اللاندسكيب', 'أعمال القبو', 'أعمال الواجهات'];
+const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'مراقب جودة', 'نجار', 'حداد', 'بنّاء', 'عامل لياسة', 'دهان', 'عامل بلاط', 'كهربائي', 'سباك', 'عامل'];
+const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
+
+const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '' }, manpower: { rows: [], image: '' }, supplies: [], works: [], pages: [] });
+let S = blank();
+const openSet = new Set(['s1']);
+
+/* ---------- storage (IndexedDB, with localStorage fallback) ---------- */
+const DB = {
+  open() { return new Promise((res, rej) => { const r = indexedDB.open('dailyreport', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async get(k) { try { const db = await this.open(); return await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch (e) { try { return JSON.parse(localStorage.getItem('dr_' + k)); } catch (e2) { return null; } } },
+  async set(k, v) { try { const db = await this.open(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { try { localStorage.setItem('dr_' + k, JSON.stringify(v)); } catch (e2) { toast('تعذر الحفظ التلقائي، اعمل نسخة احتياطية'); } } }
+};
+let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => DB.set('state', S), 400); };
+
+/* ---------- helpers ---------- */
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3200); }
+function fmtDate(s) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  const names = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  return d + ' – ' + names[m - 1] + ' ' + y;
+}
+function readImg(file, max, png) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const im = new Image(); im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      const x = c.getContext('2d'); if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+      x.drawImage(im, 0, 0, c.width, c.height);
+      res(png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.8));
+    }; im.onerror = rej; im.src = fr.result; };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+async function cropCover(src, w, h) { // returns jpeg dataURL cropped to w:h
+  const im = await loadImg(src); if (!im) return src;
+  const sc = 2, cw = Math.round(w * sc), ch = Math.round(h * sc);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch);
+  const k = Math.max(cw / im.width, ch / im.height), dw = im.width * k, dh = im.height * k;
+  x.drawImage(im, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function fitContain(src, bx, by, bw, bh) { const im = await loadImg(src); if (!im) return { x: bx, y: by, w: bw, h: bh }; const k = Math.min(bw / im.width, bh / im.height); const w = im.width * k, h = im.height * k; return { x: bx + (bw - w) / 2, y: by + (bh - h) / 2, w, h }; }
+
+/* ---------- slide model ---------- */
+const R = (x, y, w, h, o = {}) => Object.assign({ t: 'rect', x, y, w, h }, o);
+const T = (x, y, w, h, text, o = {}) => Object.assign({ t: 'text', x, y, w, h, text, size: 32, color: '#222', align: 'center', valign: 'middle' }, o);
+const I = (x, y, w, h, src, o = {}) => Object.assign({ t: 'img', x, y, w, h, src, fit: 'cover' }, o);
+
+function headerEls(slide) {
+  const st = S.settings, logos = st.logos.filter(Boolean);
+  const els = [];
+  if (logos[0]) els.push(I(120, 330, 840, 760, logos[0], { fit: 'contain', opacity: 0.07 }));
+  els.push(R(0, 0, W, 134, { fill: COL.dark }));
+  if (logos.length) {
+    const n = logos.length, gap = 14, sw = Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
+    let x0 = (W - tot) / 2;
+    logos.forEach((l, i) => { const x = x0 + (n - 1 - i) * (sw + gap); els.push(R(x, 18, sw, 98, { fill: '#ffffff', r: 14 })); els.push(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' })); });
+  } else els.push(T(20, 10, W - 40, 114, st.project || 'التقرير اليومي', { color: '#fff', size: 34, bold: true }));
+  slide.els.unshift(...els.slice(0, els.length));
+}
+function tableCell(els, x, y, w, h, text, o = {}) {
+  els.push(R(x, y, w, h, { fill: o.fill || '#fff', line: COL.line }));
+  els.push(T(x + 4, y, w - 8, h, text, Object.assign({ size: 26 }, o.text || {})));
+}
+function photoGrid(s, chunk, ay, ah) {
+  const n = chunk.length, g = 12, aw = 1020;
+  const rh = (rows) => (ah - g * (rows - 1)) / rows;
+  if (n === 1) { const w = Math.min(aw, ah * 0.65); s.els.push(I((W - w) / 2, ay, w, ah, chunk[0], { r: 14, shadow: true })); }
+  else if (n === 2) { for (let i = 0; i < 2; i++) s.els.push(I(40 + i * 510, ay, 490, ah, chunk[i], { r: 14, shadow: true })); }
+  else if (n === 3) { const h = Math.min(760, ah); for (let i = 0; i < 3; i++) s.els.push(I(30 + i * 348, ay + (ah - h) / 2, 336, h, chunk[i], { r: 14, shadow: true })); }
+  else if (n === 4) { const h = rh(2); for (let i = 0; i < 4; i++) s.els.push(I(40 + (i % 2) * 510, ay + Math.floor(i / 2) * (h + g), 490, h, chunk[i], { r: 14, shadow: true })); }
+  else { const h = rh(2), first = 3, second = n - 3;
+    for (let i = 0; i < n; i++) { const r = Math.floor(i / 3), inRow = r === 0 ? first : second, c = i % 3, off = (3 - inRow) * 348 / 2; s.els.push(I(30 + off + c * 348, ay + r * (h + g), 336, h, chunk[i], { r: 14, shadow: true })); } }
+}
+function buildSlides() {
+  const st = S.settings, out = [];
+  // cover
+  { const s = { els: [] };
+    s.els.push(T(20, 160, W - 40, 90, st.title || 'التقرير اليومي', { size: 56, bold: true }));
+    if (st.project) s.els.push(T(40, 260, W - 80, 130, st.project, { size: 40, bold: true }));
+    s.els.push(T(40, 405, W - 80, 70, fmtDate(st.date), { size: 36, bold: true, color: '#555' }));
+    if (st.hero) s.els.push(I(40, 510, W - 80, 890, st.hero, { fit: 'cover', r: 18, shadow: true }));
+    headerEls(s); out.push(s); }
+  // manpower
+  const mp = S.manpower;
+  if (mp.image || mp.rows.length) {
+    const rowsPer = 17, pages = mp.image ? 1 : Math.max(1, Math.ceil(mp.rows.length / rowsPer));
+    for (let p = 0; p < pages; p++) {
+      const s = { els: [] };
+      s.els.push(T(20, 160, W - 40, 90, 'بيان أعداد اليد العاملة بالموقع', { size: 44, bold: true }));
+      if (mp.image) s.els.push(I(30, 270, W - 60, 1110, mp.image, { fit: 'contain' }));
+      else {
+        const cols = [['م', 70], ['المسمى الوظيفي', 450], ['الشركة / المقاول', 360], ['العدد', 160]];
+        const rh = 62; let y = 280;
+        const draw = (cells, fill, bold, color) => { let x = 30 + 1020; cols.forEach((c, i) => { x -= c[1]; tableCell(s.els, x, y, c[1], rh, cells[i], { fill, text: { bold, color: color || '#222' } }); }); y += rh; };
+        draw(cols.map(c => c[0]), COL.dark, true, '#fff');
+        const slice = mp.rows.slice(p * rowsPer, (p + 1) * rowsPer);
+        slice.forEach((r, i) => draw([String(p * rowsPer + i + 1), r.role || '', r.company || '', String(r.count || '')], (i % 2 ? COL.grey : '#fff'), false));
+        if (p === pages - 1) { const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0); draw(['', 'إجمالي اليد العاملة', '', String(tot)], COL.sand, true); }
+      }
+      headerEls(s); out.push(s);
+    }
+  }
+  // supplies
+  S.supplies.forEach(sp => {
+    const s = { els: [] }, ph = sp.photos.filter(Boolean);
+    s.els.push(R(20, 150, W - 40, 80, { fill: COL.sand }));
+    s.els.push(T(20, 150, W - 40, 80, 'التوريدات الخاصة بالمشروع', { size: 40, bold: true }));
+    if (ph.length === 1) s.els.push(I(90, 260, 900, 880, ph[0], { r: 18, shadow: true }));
+    else if (ph.length >= 2) { s.els.push(I(90, 260, 900, 430, ph[0], { r: 18, shadow: true })); s.els.push(I(90, 710, 900, 430, ph[1], { r: 18, shadow: true })); }
+    else s.els.push(R(90, 260, 900, 880, { fill: COL.grey, line: '#ccc' }));
+    s.els.push(R(190, 1180, 700, 96, { fill: COL.dark, r: 48 }));
+    s.els.push(T(190, 1180, 700, 96, sp.material || '', { size: 36, bold: true, color: '#fff' }));
+    if (sp.supplier) s.els.push(T(40, 1300, W - 80, 70, 'المورد: ' + sp.supplier, { size: 32, bold: true }));
+    headerEls(s); out.push(s);
+  });
+  // works divider + works
+  if (S.works.length) {
+    const s = { els: [] };
+    s.els.push(R(0, 520, W, 160, { fill: COL.sand }));
+    s.els.push(T(0, 520, W, 160, 'الأعمال المنفذة بالمشروع', { size: 54, bold: true }));
+    headerEls(s); out.push(s);
+  }
+  S.works.forEach(w => {
+    const ph = w.photos.filter(Boolean), chunks = [];
+    for (let i = 0; i < Math.max(1, ph.length); i += 6) chunks.push(ph.slice(i, i + 6));
+    chunks.forEach(chunk => {
+      const s = { els: [] };
+      s.els.push(T(20, 150, W - 40, 80, w.cat || '', { size: 40, bold: true }));
+      if (chunk.length === 0) s.els.push(R(30, 245, 1020, 950, { fill: COL.grey, line: '#ccc' })); else photoGrid(s, chunk, 245, 950);
+      // table
+      const rh = 64, y = 1226, lw = 200;
+      tableCell(s.els, 30 + 1020 - lw, y, lw, rh, 'الأعمال', { fill: COL.light, text: { bold: true } });
+      tableCell(s.els, 30, y, 1020 - lw, rh, w.work || '', { text: { bold: true } });
+      tableCell(s.els, 30 + 1020 - lw, y + rh, lw, rh, 'المكان', { fill: COL.light, text: { bold: true } });
+      tableCell(s.els, 30, y + rh, 1020 - lw, rh, w.zone || '', {});
+      tableCell(s.els, 30 + 1020 - lw, y + 2 * rh, lw, rh, 'المبنى', { fill: COL.light, text: { bold: true } });
+      tableCell(s.els, 700, y + 2 * rh, 150, rh, w.building || '', {});
+      tableCell(s.els, 480, y + 2 * rh, 220, rh, w.floor || '', {});
+      tableCell(s.els, 30, y + 2 * rh, 450, rh, w.location || '', {});
+      headerEls(s); out.push(s);
+    });
+  });
+  // custom pages
+  (S.pages || []).forEach(pg => {
+    const ph = pg.photos.filter(Boolean), chunks = [];
+    for (let i = 0; i < Math.max(1, ph.length); i += 6) chunks.push(ph.slice(i, i + 6));
+    chunks.forEach((chunk, ci) => {
+      const s = { els: [] }; const hasText = ci === 0 && (pg.text || '').trim();
+      s.els.push(T(20, 150, W - 40, 80, pg.title || '', { size: 40, bold: true }));
+      let ay = 245, ah = 1150;
+      if (hasText) { s.els.push(R(30, 245, 1020, 330, { fill: COL.grey, line: COL.line })); s.els.push(T(50, 255, 980, 310, pg.text, { size: 30, align: 'right', valign: 'top' })); ay = 595; ah = 800; }
+      if (chunk.length) photoGrid(s, chunk, ay, ah);
+      headerEls(s); out.push(s);
+    });
+  });
+  // end
+  { const s = { els: [] };
+    s.els.push(R(0, 520, W, 150, { fill: COL.sand }));
+    s.els.push(T(0, 520, W, 150, 'نهاية التقرير اليومي', { size: 56, bold: true }));
+    if (st.project) s.els.push(T(40, 720, W - 80, 90, st.project, { size: 34, bold: true, color: '#555' }));
+    s.els.push(T(40, 860, W - 80, 160, 'شكراً لكم', { size: 90, bold: true, color: '#8a7a64' }));
+    headerEls(s); out.push(s); }
+  return out;
+}
+
+/* ---------- HTML renderer ---------- */
+function renderEl(e) {
+  const d = document.createElement('div'); d.className = 'e'; const s = d.style;
+  s.left = e.x + 'px'; s.top = e.y + 'px'; s.width = e.w + 'px'; s.height = e.h + 'px';
+  if (e.t === 'rect') { if (e.fill) s.background = e.fill; if (e.line) s.border = '1.5px solid ' + e.line; if (e.r) s.borderRadius = e.r + 'px'; s.boxSizing = 'border-box'; }
+  else if (e.t === 'text') { d.classList.add('t'); s.fontSize = e.size + 'px'; s.color = e.color; s.fontWeight = e.bold ? 700 : 400; s.justifyContent = e.align === 'center' ? 'center' : (e.align === 'left' ? 'flex-start' : 'flex-end'); s.alignItems = 'center'; s.textAlign = e.align; d.textContent = e.text; if (e.align === 'right') s.justifyContent = 'flex-start'; }
+  else if (e.t === 'img') { s.overflow = 'hidden'; if (e.r) s.borderRadius = e.r + 'px'; if (e.shadow) { s.boxShadow = '0 6px 16px #0005'; } if (e.opacity) s.opacity = e.opacity; const im = document.createElement('img'); im.src = e.src; im.style.cssText = 'width:100%;height:100%;object-fit:' + e.fit + ';display:block'; d.appendChild(im); }
+  return d;
+}
+function renderSlide(sl) { const d = document.createElement('div'); d.className = 'slide'; sl.els.forEach(e => d.appendChild(renderEl(e))); return d; }
+let prevT;
+function renderPreview() {
+  clearTimeout(prevT); prevT = setTimeout(() => {
+    const pv = document.getElementById('preview'); pv.innerHTML = '';
+    buildSlides().forEach((sl, i, a) => {
+      const wrap = document.createElement('div'); wrap.className = 'slidewrap'; wrap.appendChild(renderSlide(sl)); pv.appendChild(wrap);
+      const c = document.createElement('div'); c.className = 'cap'; c.textContent = (i + 1) + ' / ' + a.length; pv.appendChild(c);
+    });
+    fitSlides();
+  }, 200);
+}
+function fitSlides() {
+  const pv = document.getElementById('preview'), avail = Math.min(620, pv.clientWidth - 4);
+  const k = avail / W;
+  pv.querySelectorAll('.slidewrap').forEach(w => { w.style.width = (W * k) + 'px'; w.style.height = (H * k) + 'px'; w.firstChild.style.transform = 'scale(' + k + ')'; });
+}
+window.addEventListener('resize', fitSlides);
+
+/* ---------- exports ---------- */
+async function exportPPTX() {
+  if (typeof PptxGenJS === 'undefined') return toast('تعذر تحميل مكتبة PowerPoint');
+  toast('جاري تجهيز الملف...');
+  const p = new PptxGenJS(); p.defineLayout({ name: 'RPT', width: 15, height: 20 }); p.layout = 'RPT'; p.rtlMode = true;
+  const u = v => v / 72;
+  const hx = c => { c = c.replace('#', ''); return c.length === 3 ? c.split('').map(z => z + z).join('') : c; };
+  for (const sl of buildSlides()) {
+    const s = p.addSlide();
+    for (const e of sl.els) {
+      if (e.t === 'rect') s.addShape(e.r ? p.ShapeType.roundRect : p.ShapeType.rect, { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fill: e.fill ? { color: hx(e.fill) } : { type: 'none' }, line: e.line ? { color: hx(e.line), width: 1 } : { type: 'none' }, rectRadius: e.r ? Math.min(u(e.r), u(Math.min(e.w, e.h)) / 2) : undefined });
+      else if (e.t === 'text') s.addText(e.text || '', { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fontFace: 'Tahoma', fontSize: e.size * 0.9, bold: !!e.bold, color: hx(e.color), align: e.align, valign: 'middle', rtlMode: true, margin: 0, fit: 'shrink' });
+      else if (e.t === 'img') {
+        let data, x = e.x, y = e.y, w = e.w, h = e.h;
+        if (e.fit === 'contain') { const f = await fitContain(e.src, e.x, e.y, e.w, e.h); x = f.x; y = f.y; w = f.w; h = f.h; data = e.src; }
+        else data = await cropCover(e.src, e.w, e.h);
+        s.addImage({ data, x: u(x), y: u(y), w: u(w), h: u(h), transparency: e.opacity ? Math.round((1 - e.opacity) * 100) : 0 });
+      }
+    }
+  }
+  await p.writeFile({ fileName: 'التقرير-اليومي-' + S.settings.date + '.pptx' });
+  toast('تم تحميل ملف PowerPoint');
+}
+function exportPDF() { toast('اختر "Save as PDF" / حفظ كـ PDF من نافذة الطباعة'); setTimeout(() => { document.querySelectorAll('.slidewrap').forEach(w => { w.style.width = ''; w.style.height = ''; }); window.print(); setTimeout(fitSlides, 500); }, 600); }
+window.addEventListener('afterprint', fitSlides);
+function backup() { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'daily-report-backup-' + S.settings.date + '.json'; a.click(); }
+document.getElementById('restoreF').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; try { S = Object.assign(blank(), JSON.parse(await f.text())); save(); renderAll(); toast('تم الاسترجاع'); } catch (e) { toast('الملف غير صالح'); } ev.target.value = ''; });
+function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم الاحتفاظ بالشعارات واسم المشروع وحذف باقي البيانات (يفضل عمل نسخة احتياطية أولاً).')) return; const o = S.settings; S = blank(); S.settings.project = o.project; S.settings.logos = o.logos; S.settings.title = o.title; save(); renderAll(); }
+
+/* ---------- editor ---------- */
+function upd(path, v) { const k = path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; save(); renderPreview(); }
+const inp = (path, val, ph) => `<input type="text" value="${esc(val)}" placeholder="${esc(ph || '')}" oninput="upd('${path}',this.value)">`;
+async function addPhotos(path, files, max) { const o = path.split('.').reduce((a, k) => a[k], S); for (const f of files) { if (max && o.length >= max) break; try { o.push(await readImg(f, 1400)); } catch (e) { } } save(); renderAll(); }
+async function setImg(path, file, png, max) { if (!file) return; const v = await readImg(file, max || 1400, png); const k = path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; save(); renderAll(); }
+function del(path, i) { path.split('.').reduce((a, k) => a[k], S).splice(i, 1); save(); renderAll(); }
+function mv(path, i, d) { const a = path.split('.').reduce((a, k) => a[k], S); const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); renderAll(); }
+function thumbs(path, arr) { return `<div class="thumbs">${arr.map((p, i) => `<div><img src="${p}"><b onclick="del('${path}',${i})">×</b></div>`).join('')}</div>`; }
+function renderEditor() {
+  const st = S.settings, ed = document.getElementById('editor');
+  const sec = (id, title, body) => `<details data-id="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="sec">${body}</div></details>`;
+  const logos = [0, 1, 2, 3].map(i => `<div class="row"><span>شعار ${i + 1}</span>${st.logos[i] ? `<img src="${st.logos[i]}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm red" onclick="rmLogo(${i})">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setLogo(${i},this.files[0])"></div>`).join('');
+  const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
+   <label>عنوان التقرير</label>${inp('settings.title', st.title)}
+   <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
+   <label>الشعارات (حتى 4، تظهر في أعلى كل صفحة، ويظهر الأول كعلامة مائية)</label>${logos}
+   <label>صورة الغلاف (المشروع)</label><div class="row">${st.hero ? `<img src="${st.hero}" style="height:40px"><button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('settings.hero',this.files[0])"></div>
+   <p class="hint">الشعارات واسم المشروع تتحفظ على جهازك فقط، ولا تتبعت لأي مكان.</p>
+   <button class="dark sm" onclick="loadDemo()">تحميل مثال تجريبي</button>`;
+  const mp = S.manpower;
+  const s2 = `${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inp(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
+   <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة صف</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
+   <label>أو ارفع صورة لجدول اليد العاملة (بدل الجدول)</label><div class="row">${mp.image ? `<img src="${mp.image}" style="height:40px"><button class="sm red" onclick="S.manpower.image='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('manpower.image',this.files[0],false,2000)"></div>`;
+  const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inp(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files,2)"><div class="hint">حتى صورتين</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
+  const s4 = `<datalist id="cats">${CATS.map(c => `<option value="${c}">`).join('')}</datalist>` + S.works.map((w, i) => `<div class="card"><div class="row"><b>عمل ${i + 1}</b><button class="sm" onclick="mv('works',${i},-1)">↑</button><button class="sm" onclick="mv('works',${i},1)">↓</button><button class="sm" onclick="dup(${i})">نسخ</button><button class="sm red" onclick="del('works',${i})">×</button></div>
+    <label>القسم</label><input type="text" list="cats" value="${esc(w.cat)}" oninput="upd('works.${i}.cat',this.value)">
+    <label>الأعمال</label>${inp(`works.${i}.work`, w.work, 'مثال: لياسة')}
+    <label>المكان</label>${inp(`works.${i}.zone`, w.zone, 'مثال: ZONE 3')}
+    <div class="row"><div><label>المبنى</label>${inp(`works.${i}.building`, w.building, 'F1')}</div><div><label>الدور / الموقع</label>${inp(`works.${i}.floor`, w.floor, 'الملحق')}</div></div>
+    <label>تفاصيل الموقع</label>${inp(`works.${i}.location`, w.location, 'مثال: منطقة المسابح')}
+    <label>الصور</label>${thumbs(`works.${i}.photos`, w.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('works.${i}.photos',this.files)"><div class="hint">كل 6 صور في صفحة، وبعدها تكمل في صفحة تالية</div></div>`).join('') + `<button onclick="S.works.push({cat:'${CATS[0]}',work:'',zone:'',building:'',floor:'',location:'',photos:[]});save();renderAll()">+ إضافة عمل منفذ</button>`;
+  const s5 = (S.pages || []).map((pg, i) => `<div class="card"><div class="row"><b>صفحة ${i + 1}</b><button class="sm" onclick="mv('pages',${i},-1)">↑</button><button class="sm" onclick="mv('pages',${i},1)">↓</button><button class="sm red" onclick="del('pages',${i})">×</button></div>
+    <label>عنوان الصفحة</label>${inp(`pages.${i}.title`, pg.title, 'مثال: ملاحظات الموقع')}
+    <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
+    <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
+  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('s2', '٢. اليد العاملة', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5);
+  ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
+}
+function renderAll() { renderEditor(); renderPreview(); }
+async function setLogo(i, f) { if (!f) return; S.settings.logos[i] = await readImg(f, 700, true); S.settings.logos = S.settings.logos.filter((v, k) => v || k < 4); save(); renderAll(); }
+function rmLogo(i) { S.settings.logos.splice(i, 1); save(); renderAll(); }
+function addRoles() { ROLES.forEach(r => S.manpower.rows.push({ role: r, company: '', count: '' })); save(); renderAll(); }
+function dup(i) { const c = JSON.parse(JSON.stringify(S.works[i])); c.photos = []; S.works.splice(i + 1, 0, c); save(); renderAll(); }
+
+/* ---------- demo data (generic placeholders) ---------- */
+function ph(w, h, c1, c2, label) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, c1); g.addColorStop(1, c2); x.fillStyle = g; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(255,255,255,.85)'; x.font = 'bold ' + Math.round(w / 9) + 'px Tahoma,Arial'; x.textAlign = 'center'; x.fillText(label, w / 2, h / 2); return c.toDataURL('image/jpeg', 0.8); }
+function loadDemo() {
+  S.settings.project = 'مشروع تجريبي'; S.settings.hero = ph(1200, 800, '#7b8a97', '#c9b99b', 'صورة المشروع');
+  const lg = (t, c) => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 140; const x = cv.getContext('2d'); x.fillStyle = c; x.font = 'bold 64px Tahoma,Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 200, 70); return cv.toDataURL('image/png'); };
+  S.settings.logos = [lg('شعار 1', '#8a7a64'), lg('شعار 2', '#3b6ea5'), lg('شعار 3', '#2e7d4f')];
+  S.manpower.rows = [['مدير المشروع', 'المقاول الرئيسي', 1], ['مهندس موقع', 'المقاول الرئيسي', 3], ['مشرف', 'مقاول الباطن', 4], ['عامل لياسة', 'مقاول الباطن', 22], ['دهان', 'مقاول الباطن', 12], ['عامل بلاط', 'مقاول الباطن', 15]].map(a => ({ role: a[0], company: a[1], count: a[2] }));
+  S.supplies = [{ material: 'مواد لياسة', supplier: 'مورد تجريبي', photos: [ph(1000, 800, '#9a8f7c', '#5d5547', 'توريد')] }];
+  const p = (n, l) => ph(n === 'l' ? 900 : 600, n === 'l' ? 600 : 900, '#6d7f6a', '#c4b79a', l);
+  S.pages = [{ title: 'ملاحظات الموقع', text: 'ملاحظة تجريبية: تم الانتهاء من أعمال اللياسة في المنطقة الثالثة.\nالمطلوب: توريد مواد إضافية.', photos: [p('l', '١'), p('l', '٢')] }];
+  S.works = [
+    { cat: 'الأعمال المعمارية', work: 'لياسة', zone: 'ZONE 3', building: 'F1', floor: 'الملحق', location: 'منطقة المسابح', photos: [p('p', '١'), p('p', '٢'), p('p', '٣')] },
+    { cat: 'الأعمال المعمارية', work: 'تركيب بورسلان الأرضيات', zone: 'ZONE 1', building: 'B1', floor: 'الطابق الأرضي', location: 'الممر الرئيسي', photos: [p('p', '١'), p('p', '٢')] },
+    { cat: 'أعمال اللاندسكيب', work: 'تركيب جرانيت أرضيات', zone: 'ZONE 1', building: 'A,B', floor: 'الموقع العام', location: 'الممر الأوسط', photos: [p('l', '١'), p('l', '٢'), p('p', '٣'), p('p', '٤')] },
+    { cat: 'أعمال القبو', work: 'دهانات', zone: 'BASEMENT - ZONE 2', building: 'D2', floor: 'القبو', location: '', photos: [p('p', '١'), p('l', '٢')] }
+  ];
+  save(); renderAll(); toast('تم تحميل مثال تجريبي');
+}
+
+/* ---------- init ---------- */
+(async function () {
+  const v = await DB.get('state'); if (v && v.settings) S = Object.assign(blank(), v);
+  renderAll();
+})();
