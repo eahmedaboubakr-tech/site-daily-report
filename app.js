@@ -148,7 +148,7 @@ const LB = d => { const t = ((S.settings.labels || {})[d]); return t && String(t
 const LB_KEYS = ['الكادر الإداري والهندسي', 'المعدات بالموقع', 'م', 'البند', 'المقاول', 'العدد', 'مكان العمل', 'التخصص', 'المعدة / الماكينة', 'المعدة', 'الملخص', 'المجموع', 'إجمالي المعدات', 'إجمالي العمالة', 'إجمالي الكادر الإداري والهندسي', 'الإجمالي العام'];
 function setLB(k, v) { S.settings.labels = S.settings.labels || {}; S.settings.labels[k] = v; save(); renderPreview(); }
 const TT = (k, d) => { const t = (S.settings.titles || {})[k]; return t && String(t).trim() ? String(t).trim() : d; };
-const TITLE_KEYS = [['mp', 'الكادر الفني'], ['sheet', 'بيان أعداد اليد العاملة والمعدات بالموقع'], ['qty', 'الكميات المنفذة'], ['sup', 'التوريدات الخاصة بالمشروع'], ['works', 'الأعمال المنفذة بالمشروع'], ['end', 'نهاية التقرير اليومي']];
+const TITLE_KEYS = [['mp', 'الكادر الفني'], ['sheet', 'بيان أعداد اليد العاملة والمعدات بالموقع'], ['qty', 'الكميات المنفذة'], ['sup', 'التوريدات الخاصة بالمشروع'], ['works', 'الأعمال المنفذة بالمشروع'], ['end', 'نهاية التقرير اليومي'], ['toc', 'فهرس التقرير']];
 function setTitle(k, v) { S.settings.titles = S.settings.titles || {}; S.settings.titles[k] = v; save(); renderPreview(); }
 const logoMode = st => st.logoMode || (st.coverOnly ? 'cover' : st.hideCoverLogos ? 'rest' : 'all');
 function headerEls(slide) {
@@ -399,8 +399,13 @@ const ftS = () => Object.assign({ on: false, right: '{project} | {date} | {page_
 function setFt(k, v) { S.settings.footer = Object.assign(ftS(), { [k]: v }); save(); renderAll(); }
 function slideName(sl) { const H = pgH(); const c = sl.els.filter(e => e.t === 'text' && e.text && e.y > 100 && e.y < H * 0.4 && e.size >= 14); c.sort((a, b) => b.size - a.size || a.y - b.y); return c[0] ? String(c[0].text).replace(/\s+/g, ' ').trim() : ''; }
 const ftText = (tpl, name) => String(tpl || '').replace(/\{project\}/g, S.settings.project || '').replace(/\{date\}/g, S.settings.date || '').replace(/\{title\}/g, S.settings.title || '').replace(/\{page_name\}/g, name || '').replace(/(\s*\|\s*){2,}/g, ' | ').replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
+const tocS = () => Object.assign({ on: false }, (S.settings && S.settings.toc) || {});
+function tocName(k) { if (GNAMES[k]) return SN(k, GNAMES[k]); const b = (S.blocks || []).find(x => 'b:' + x.id === k); return b ? (b.title || BTYPES[b.type]) : k; }
+function tocEntries(shift) { const P = window.GPAGES || {}; return grpOrder().filter(k => !isOff(k) && P[k] && P[k][1] > 0).map(k => [tocName(k), P[k][0] + shift]); }
+function tocSlide(entries) { const s = { els: [] }, W2 = pgW(), top = isLand() ? 190 : 250, avail = pgH() - top - 90, rh = Math.max(34, Math.min(74, Math.floor(avail / Math.max(1, entries.length)))), fs = Math.max(16, Math.round(rh * 0.42)); s.els.push(T(20, isLand() ? 112 : 150, W2 - 40, 80, TT('toc', 'فهرس التقرير'), { size: 46, bold: true })); entries.forEach((e, i) => { const y = top + i * rh; if (i % 2 === 0) s.els.push(R(40, y, W2 - 80, rh - 6, { fill: COL.grey, r: 10 })); s.els.push(R(W2 - 40 - 12 - 8, y + (rh - 6) / 2 - 4, 8, 8, { fill: COL.sand, r: 4 })); s.els.push(T(70, y, W2 - 190, rh - 6, e[0], { size: fs, bold: true, align: 'right' })); s.els.push(T(54, y, 110, rh - 6, String(e[1]), { size: fs, bold: true, color: '#8a7a64', align: 'left' })); }); headerEls(s); return s; }
 function buildSlides() {
   const out = buildSlides0().map(applyMargins); const ft = ftS();
+  if (tocS().on && out.length > 1) { const P = window.GPAGES || {}, sh = {}; Object.keys(P).forEach(k => { sh[k] = [P[k][0] + 1, P[k][1]]; }); window.GPAGES = sh; out.splice(1, 0, applyMargins(tocSlide(tocEntries(0)))); }
   if (ft.on) { out.forEach((sl, i) => { if (i === 0) return; const W = pgW(), H = pgH(), name = slideName(sl); if (pnOn()) sl.els.push(T(24, H - 46, 220, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false, align: 'left' })); const tx = ftText(ft.right, name); if (tx) sl.els.push(T(W - 24 - W * 0.62, H - 46, W * 0.62, 34, tx, { size: 20, color: '#666', bold: false, align: 'right' })); }); return out; }
   if (!pnOn()) return out;
   out.forEach((sl, i) => { sl.els.push(T(pgW() / 2 - 80, pgH() - 46, 160, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false })); });
@@ -711,6 +716,7 @@ function renderEditor() {
   const ttBox = `<div class="card"><b>✏️ عناوين الصفحات (غيّر الاسم أو اتركه فارغاً للاسم الافتراضي)</b>${TITLE_KEYS.map(([k, d]) => `<label>${esc(d)}</label><input value="${esc((st.titles || {})[k] || '')}" placeholder="${esc(d)}" oninput="setTitle('${k}',this.value)">`).join('')}<p class="hint">عنوان كل صفحة داخل التقرير (المعاينة وPDF وPowerPoint وWord). عناوين الأعمال الفرعية والصفحات الإضافية لها خانة عنوان في قسمها.</p></div>`;
   const ftBox = `<div class="card"><b>🦶 تذييل الصفحة (اختياري)</b><label><input type="checkbox" ${ftS().on ? 'checked' : ''} onchange="setFt('on',this.checked)"> إظهار تذييل: رقم الصفحة على اليسار وبيانات التقرير على اليمين</label><label>النص على اليمين</label><input value="${esc(ftS().right)}" oninput="S.settings.footer=Object.assign(ftS(),{right:this.value});save();renderPreview()"><p class="hint">يمكنك استخدام: {project} اسم المشروع، {date} التاريخ، {title} عنوان التقرير، {page_name} اسم الصفحة الحالية. رقم الصفحة يظهر يساراً إذا كان خيار أرقام الصفحات مفعّلاً. في Word يظهر التذييل نفسه لكن بدون اسم الصفحة. الغلاف بدون تذييل.</p></div>`;
   const lbBox = `<div class="card"><b>✏️ عناوين شيت العمالة والكادر والمعدات (العناوين والأعمدة والإجماليات)</b>${LB_KEYS.map(k => `<label>${esc(k)}</label><input value="${esc((st.labels || {})[k] || '')}" placeholder="${esc(k)}" oninput="setLB(this.dataset.k,this.value)" data-k="${esc(k)}">`).join('')}<p class="hint">اكتب الاسم الذي تريده، أو اتركه فارغاً للاسم الافتراضي. يطبق على المعاينة وPDF وPowerPoint وWord. في عرض الشيت الأصلي (Excel) عدّل الخلايا مباشرة.</p></div>`;
+  const tocBox = `<div class="card"><b>📑 فهرس التقرير (صفحة بعد الغلاف)</b><label><input type="checkbox" ${tocS().on ? 'checked' : ''} onchange="S.settings.toc=Object.assign(tocS(),{on:this.checked});save();renderAll()"> إضافة صفحة فهرس تظهر فيها أسماء الأقسام وأرقام صفحاتها</label><p class="hint">الفهرس يتحدث تلقائياً عند الترتيب أو الإخفاء أو تغيير الأسماء أو إضافة أقسام. اسم الفهرس يتغير من خانة \"عناوين الصفحات\". في Word يظهر الفهرس بأسماء الأقسام بالترتيب بدون أرقام الصفحات.</p></div>`;
   const lgBox = `<div class="card" style="border:2px solid #b8a58c"><b>🏷️ الشعارات وتنسيقها والعلامة المائية</b>
    <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، ويمكنك رفع علامة مائية منفصلة أدناه)</label>${logos}
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
@@ -726,7 +732,7 @@ function renderEditor() {
   const sP = `   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
-   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${lbBox}${ftBox}`;
+   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${lbBox}${ftBox}${tocBox}`;
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
@@ -1125,6 +1131,7 @@ async function exportDOCX_() {
   }
   GM.end = ch.length;
   { const r = reorderGroups(ch, GM); ch.length = 0; r.forEach(x => ch.push(x)); }
+  if (tocS().on) { const ord = grpOrder().filter(k => !isOff(k)), tp = [para(TT('toc', 'فهرس التقرير'), { bold: true, size: 40, brk: true })]; ord.forEach((k, i) => tp.push(para((i + 1) + '. ' + tocName(k), { size: 28, before: 120 }))); ch.splice(GM.mp, 0, ...tp); }
   ch.push(para(TT('end', 'نهاية التقرير اليومي'), { bold: true, size: 44, brk: true, before: 1500 }));
   ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
   // header logos
