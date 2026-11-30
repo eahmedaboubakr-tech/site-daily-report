@@ -1255,13 +1255,29 @@ function impInfo(tables) {
 }
 const impNum = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? '' : n; };
 function impBody(t) { const rows = t.rows.slice(1).filter(r => r.some(Boolean)); return rows.filter(r => !(String(r[0] || '').trim() === '' && /^(اجمالي|الاجمالي|عدد|مجموع)/.test(impNorm(r[1] || '')))); }
+
+/* ---------- recover tables drawn as shapes (v40) ---------- */
+function shapeTable(p) {
+  const N = x => impNorm(String(x || '')).replace(/\s+/g, ' ').trim(), cells = (p.shapes || []).filter(q => q.g && q.ps && q.ps.length).map(q => ({ g: q.g, t: q.ps.join(' ').replace(/\s+/g, ' ').trim() }));
+  const is = (c, re) => re.test(N(c.t)); if (cells.length < 8) return null;
+  const hdrs = cells.filter(c => is(c, /^(البند|المقاول|العدد|مكان العمل|التخصص|المعده( \/ الماكينه)?|المعدات|الماكينه)$/));
+  if (hdrs.length < 2) return null;
+  const hy = Math.min(...hdrs.map(c => c.g.y)), hrow = hdrs.filter(c => Math.abs(c.g.y - hy) < 0.01); if (hrow.length < 2) return null;
+  const by = re => hrow.find(c => is(c, re)), cItem = by(/^البند$/), cCon = by(/^المقاول$/), cCnt = by(/^العدد$/), cPl = by(/^مكان العمل$/), cRole = by(/^التخصص$/), cEq = by(/^(المعده|المعدات|الماكينه|المعده \/ الماكينه)$/);
+  let kind = '', cols = {}; if (cItem && cCon) { kind = 'labor'; cols = { item: cItem, contractor: cCon, count: cCnt, place: cPl }; } else if (cRole && cCnt) { kind = 'staff'; cols = { role: cRole, count: cCnt }; } else if (cEq && cCnt) { kind = 'equip'; cols = { name: cEq, count: cCnt }; } else return null;
+  const hh = Math.max(...hrow.map(c => c.g.h)), data = cells.filter(c => c.g.y > hy + hh * 0.6 && !hrow.includes(c)); const ks = Object.keys(cols).filter(k => cols[k]);
+  const colOf = c => { const cx = c.g.x + c.g.w / 2; let best = null, bd = 9; ks.forEach(k => { const h = cols[k], d = Math.abs(cx - (h.g.x + h.g.w / 2)); if (d < bd && cx > h.g.x - 0.01 && cx < h.g.x + h.g.w + 0.01) { bd = d; best = k; } }); return best; };
+  const rows = []; data.slice().sort((a, b) => (a.g.y + a.g.h / 2) - (b.g.y + b.g.h / 2)).forEach(c => { const cy = c.g.y + c.g.h / 2, k = colOf(c); if (!k) return; let r = rows.find(r => Math.abs(r.cy - cy) < Math.max(c.g.h, r.h) * 0.45); if (!r) { r = { cy, h: c.g.h, v: {} }; rows.push(r); } r.v[k] = r.v[k] ? r.v[k] + ' ' + c.t : c.t; });
+  const out = rows.filter(r => !/^(الاجمالي|اجمالي|عدد المعدات|المجموع)/.test(N(r.v.item || r.v.role || r.v.name || ''))).map(r => { const o = {}; ks.forEach(k => { o[k] = (r.v[k] || '').trim(); }); return o; }).filter(o => (o.item || o.role || o.name || '').trim());
+  return { kind, rows: out };
+}
 async function importOffice(file) {
   if (!file) return say('لم يتم اختيار ملف', 'err'); say('جاري تحميل مكتبة القراءة ...'); if (!(await ensureLib('JSZip'))) return say('تعذر تحميل مكتبة قراءة الملفات. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
   const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return say('الملف "' + file.name + '" ليس .pptx أو .docx. الصيغ القديمة .ppt و .doc غير مدعومة (احفظه من PowerPoint أو Word بصيغة pptx أو docx).', 'err');
   say('جاري قراءة الملف ' + file.name + ' ...');
   let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return say('تعذر قراءة الملف (قد يكون تالفاً أو ليس بصيغة pptx/docx حديثة): ' + (e && e.message || e), 'err'); }
   const rep = { cover: false, works: 0, supplies: 0, pages: 0, tables: [], skipped: [], photos: 0 };
-  const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower;
+  const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower; const SHT = {};
   // watermark: a full-width picture repeated on several slides
   let wmPath = ''; if (isP) { const cnt = {}; pages.forEach(p => new Set(p.pics.filter(q => q.g && q.g.w >= 0.97 && q.g.y > 0.05).map(q => q.path)).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; })); const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; if (best && best[1] >= 2) wmPath = best[0]; }
   const sigOf = {}, sigCnt = {}; for (const p of pages) for (const q of p.pics) { if (!sigOf[q.path]) { const f = z.file(q.path); if (f) { const u = await f.async('uint8array'); let h = u.length; for (let k = 0; k < u.length; k += 997) h = (h * 31 + u[k]) | 0; sigOf[q.path] = h; } } }
@@ -1294,6 +1310,7 @@ async function importOffice(file) {
       flat.forEach(s => { const j = s.ps.join(' '); if (/التوريدات الخاصه/.test(impNorm(j))) return; if (/^المورد/.test(impNorm(j))) { const rest = j.replace(/^\s*المورد\s*[:：]?\s*/, '').trim(); supplier = rest || supplier; } else if (!material && j) material = j; });
       const ph = await readPics(photoPics(p)); supplies.push({ material, supplier, photos: ph, scale: 100 }); rep.supplies++; continue;
     }
+    if (isP && !p.tables.length) { const stb = shapeTable(p); if (stb) { SHT[stb.kind] = (SHT[stb.kind] || []).concat(stb.rows); rep.tables.push({ labor: 'العمالة', staff: 'الكادر الإداري والهندسي', equip: 'المعدات' }[stb.kind] + ' (ص' + (i + 1) + ': ' + stb.rows.length + ' صف)'); rep.check = true; continue; } }
     if (p.tables.length) { // data tables made by this app
       const t = p.tables[0], title = impNorm(isP ? ((p.shapes.sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0))[0] || { ps: [''] }).ps[0]) : p.texts[0]), hdr = (t.rows[0] || []).map(impNorm).join('|');
       if (/الكادر الفني/.test(title) || /المسمي الوظيفي/.test(hdr)) { mp.rows = impBody(t).map(r => ({ role: r[1] || '', company: r[2] || '', count: impNum(r[3]) })); rep.tables.push('الكادر الفني'); continue; }
@@ -1311,12 +1328,13 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
     } catch (e) { console.warn(e); rep.skipped.push('صفحة ' + (i + 1) + ': تعذرت قراءتها (' + (e && e.message || e) + ')'); }
   }
   if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
+  if (SHT.labor || SHT.staff || SHT.equip) { if (SHT.labor) mp.labor = SHT.labor; if (SHT.staff) mp.staff = SHT.staff; if (SHT.equip) mp.equip = SHT.equip; mp.grid = null; }
   if (works.length) S.works = works; if (supplies.length) S.supplies = supplies; if (extra.length) S.pages = extra;
   save(); hCapture(); renderAll(); window.__impRep = rep;
   const embFiles = []; for (const p of pages) for (const ep of (p.emb || [])) { const f = z.file(ep); if (f && !embFiles.some(x => x.p === ep)) embFiles.push({ p: ep, f }); }
   for (const ef of embFiles.slice(0, 3)) { try { const bl = await ef.f.async('blob'); const cnt = () => ['staff', 'labor', 'equip'].reduce((a, k) => a + ((S.manpower[k] || []).length), 0), n0 = cnt(), fl = new File([bl], 'embedded.xlsx'); await importFile('sheet', fl); if (cnt() === n0 || (S.manpower.staff || []).length + (S.manpower.equip || []).length === 0 && cnt() === n0) await openMapper(fl, 'labor'); rep.tables.push('Excel مدمج داخل الملف (' + ef.p.split('/').pop() + ')'); } catch (e) { console.warn(e); } }
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
-  say((rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err');
+  say((rep.check ? '⚠ تم استرجاع العمالة والكادر والمعدات تلقائياً من أشكال الصفحات. راجع الأسماء والأعداد في القوائم قبل الاعتماد.\n' : '') + (rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err');
 }
 
 /* ---------- free canvas page (v35) ---------- */
