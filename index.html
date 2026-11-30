@@ -82,6 +82,7 @@ input[type=range]{width:100%;height:16px;margin:0}
 <body>
 <header class="top">
  <h1>مُنشئ التقرير اليومي للموقع</h1>
+ <button id="savebtn" onclick="saveNow()" style="background:#2e7d4f;color:#fff;font-weight:bold">حفظ</button><span id="savedInd" style="font-size:12px;color:#cfe">—</span>
  <button id="pvtoggle" class="dark" onclick="document.querySelector('main').classList.toggle('pvhide')">معاينة ⇅</button>
  <button onclick="exportPPTX()">تحميل PowerPoint</button>
  <span style="display:flex;gap:4px;align-items:center"><button class="dark" onclick="setZoom(-15)">−</button><b id="zv" style="min-width:44px;text-align:center">100%</b><button class="dark" onclick="setZoom(15)">+</button><button class="dark" onclick="setZoom(0)">ملاءمة</button></span>
@@ -100,6 +101,6 @@ input[type=range]{width:100%;height:16px;margin:0}
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

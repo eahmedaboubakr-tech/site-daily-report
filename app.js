@@ -17,7 +17,10 @@ const DB = {
   async get(k) { try { const db = await this.open(); return await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch (e) { try { return JSON.parse(localStorage.getItem('dr_' + k)); } catch (e2) { return null; } } },
   async set(k, v) { try { const db = await this.open(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { try { localStorage.setItem('dr_' + k, JSON.stringify(v)); } catch (e2) { toast('تعذر الحفظ التلقائي، اعمل نسخة احتياطية'); } } }
 };
-let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => DB.set('state', S), 400); };
+const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const setInd = (t, ok) => { const e = document.getElementById('savedInd'); if (e) { e.textContent = t; e.style.color = ok ? '#9fe0b4' : '#ffd37a'; } };
+let saveT; const save = () => { setInd('● تعديلات غير محفوظة', false); clearTimeout(saveT); saveT = setTimeout(async () => { await DB.set('state', S); setInd('✓ حفظ تلقائي ' + nowHM(), true); }, 400); };
+async function saveNow() { clearTimeout(saveT); await saveReport(); toast('تم الحفظ'); setInd('✓ تم الحفظ ' + nowHM(), true); }
 
 /* ---------- helpers ---------- */
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -93,37 +96,35 @@ async function rotPhoto(path, i) {
   a[i] = src.startsWith('data:image/png') ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9); save(); renderAll();
 }
 const plOf = it => { const p = it.pl = it.pl || {}; if (p.per == null) p.per = 0; if (!p.frame) p.frame = 'auto'; if (!p.fit) p.fit = 'cover'; return p; };
+const mmU = () => W / (docSize()[0] / 1440 * 25.4);
+const GAPMM = cfg => cfg && cfg.gap != null ? +cfg.gap : 1.5, PADMM = cfg => cfg && cfg.pad != null ? +cfg.pad : 0;
 const PER = (cfg, def) => (cfg && cfg.per) || def || 6;
-function setPl(path, k, v) { const it = path.split('.').reduce((a, x) => a[x], S); plOf(it)[k] = k === 'per' ? +v : v; save(); renderAll(); }
+function setPl(path, k, v) { const it = path.split('.').reduce((a, x) => a[x], S); plOf(it)[k] = (k === 'per' || k === 'gap' || k === 'pad') ? +v : v; save(); renderAll(); }
+function setPlLive(path, k, v, el) { const it = path.split('.').reduce((a, x) => a[x], S); plOf(it)[k] = +v; if (el && el.previousElementSibling) el.previousElementSibling.querySelector('b').textContent = v + ' مم'; save(); }
 const plUI = (path, it) => { const c = plOf(it), o = (k, arr) => arr.map(a => `<option value="${a[0]}" ${c[k] === a[0] ? 'selected' : ''}>${a[1]}</option>`).join(''); return `<details class="plbox"><summary>تنسيق الصور (عدد، إطار، ملاءمة)</summary>
     <label>عدد الصور في الصفحة: <select onchange="setPl('${path}','per',this.value)">${o('per', [[0, 'تلقائي'], [1, '١'], [2, '٢'], [4, '٤'], [6, '٦']])}</select></label>
     <label>شكل الإطار: <select onchange="setPl('${path}','frame',this.value)">${o('frame', [['auto', 'تلقائي'], ['p', 'طولي (رأسي)'], ['l', 'عرضي (أفقي)'], ['sq', 'مربع']])}</select></label>
-    <label>ملاءمة الصورة: <select onchange="setPl('${path}','fit',this.value)">${o('fit', [['cover', 'ملء الإطار (قص الأطراف)'], ['contain', 'الصورة كاملة (بدون قص)'], ['auto', 'ملاءمة تلقائية (حسب شكل كل صورة)']])}</select></label></details>`; };
+    <label>ملاءمة الصورة: <select onchange="setPl('${path}','fit',this.value)">${o('fit', [['cover', 'ملء الإطار (قص الأطراف)'], ['contain', 'الصورة كاملة (بدون قص)'], ['auto', 'ملاءمة تلقائية (حسب شكل كل صورة)']])}</select></label>
+    <label>المسافة بين الصور: <b>${GAPMM(c)} مم</b></label><input type="range" min="0" max="30" step="0.5" value="${GAPMM(c)}" oninput="setPlLive('${path}','gap',this.value,this)" onchange="renderAll()">
+    <label>الهامش حول الصور: <b>${PADMM(c)} مم</b></label><input type="range" min="0" max="40" step="0.5" value="${PADMM(c)}" oninput="setPlLive('${path}','pad',this.value,this)" onchange="renderAll()"></details>`; };
 const colsFor = (n, frame) => { if (n <= 1) return 1; if (frame === 'l') return n <= 2 ? 1 : 2; return n <= 4 ? 2 : 3; };
 const frameAR = f => f === 'p' ? 3 / 4 : f === 'l' ? 4 / 3 : f === 'sq' ? 1 : 0;
 function photoGrid(s, chunk, ay, ah, cfg) {
-  const ph = cfg || { frame: 'auto', fit: 'cover' };
-  if (ph.frame === 'auto' && ph.fit === 'cover') return photoGridLegacy(s, chunk, ay, ah);
-  const autoFit = ph.fit === 'auto', n = chunk.length, g = 14, aw = 1020;
+  const ph = cfg || { frame: 'auto', fit: 'cover' }, n = chunk.length, u = mmU(), g = GAPMM(ph) * u, pad = PADMM(ph) * u;
+  const legacy = ph.frame === 'auto' && ph.fit === 'cover', autoFit = ph.fit === 'auto';
+  const aw = 1020 - 2 * pad, x0 = 30 + pad; ay += pad; ah -= 2 * pad;
   const land = chunk.filter(c => { const d = dimsOf(c); return d.w >= d.h; }).length, fr = autoFit && ph.frame === 'auto' ? (land * 2 >= n ? 'l' : 'p') : ph.frame;
-  const cols = colsFor(n, fr), rows = Math.ceil(n / cols), ar = autoFit ? 0 : frameAR(ph.frame);
-  const cw = (aw - g * (cols - 1)) / cols, chh = (ah - g * (rows - 1)) / rows;
+  const cols = legacy ? (n <= 2 ? n : n === 3 ? 3 : n === 4 ? 2 : 3) : colsFor(n, fr), rows = Math.ceil(n / cols), ar = autoFit ? 0 : frameAR(ph.frame);
+  let cw = (aw - g * (cols - 1)) / cols, chh = (ah - g * (rows - 1)) / rows;
+  if (legacy && n === 1) cw = Math.min(aw, ah * 0.65);
+  if (legacy && n === 3) chh = Math.min(chh, 760);
+  const totH = rows * chh + (rows - 1) * g, y0 = (legacy && n === 3) ? ay + (ah - totH) / 2 : ay, totW = cols * cw + (cols - 1) * g, xs = x0 + (aw - totW) / 2;
   for (let i = 0; i < n; i++) {
     const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols), off = (cols - inRow) * (cw + g) / 2;
     let w = cw, h = chh; if (ar) { w = Math.min(cw, chh * ar); h = w / ar; } else if (autoFit) { const d = dimsOf(chunk[i]), q = d.w / d.h; w = Math.min(cw, chh * q); h = w / q; }
-    const x = 30 + off + c * (cw + g) + (cw - w) / 2, y = ay + r * (chh + g) + (chh - h) / 2;
+    const x = xs + off + c * (cw + g) + (cw - w) / 2, y = y0 + r * (chh + g) + (chh - h) / 2;
     s.els.push(I(x, y, w, h, chunk[i], { r: 14, shadow: true, fit: ph.fit === 'cover' ? 'cover' : 'contain' }));
   }
-}
-function photoGridLegacy(s, chunk, ay, ah) {
-  const n = chunk.length, g = 12, aw = 1020;
-  const rh = (rows) => (ah - g * (rows - 1)) / rows;
-  if (n === 1) { const w = Math.min(aw, ah * 0.65); s.els.push(I((W - w) / 2, ay, w, ah, chunk[0], { r: 14, shadow: true })); }
-  else if (n === 2) { for (let i = 0; i < 2; i++) s.els.push(I(40 + i * 510, ay, 490, ah, chunk[i], { r: 14, shadow: true })); }
-  else if (n === 3) { const h = Math.min(760, ah); for (let i = 0; i < 3; i++) s.els.push(I(30 + i * 348, ay + (ah - h) / 2, 336, h, chunk[i], { r: 14, shadow: true })); }
-  else if (n === 4) { const h = rh(2); for (let i = 0; i < 4; i++) s.els.push(I(40 + (i % 2) * 510, ay + Math.floor(i / 2) * (h + g), 490, h, chunk[i], { r: 14, shadow: true })); }
-  else { const h = rh(2), first = 3, second = n - 3;
-    for (let i = 0; i < n; i++) { const r = Math.floor(i / 3), inRow = r === 0 ? first : second, c = i % 3, off = (3 - inRow) * 348 / 2; s.els.push(I(30 + off + c * 348, ay + r * (h + g), 336, h, chunk[i], { r: 14, shadow: true })); } }
 }
 const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? 0 : n; };
 function mpTables() { // [{title, cols:[[h,w]], rows:[[...]], foot:[[...]]}]
@@ -375,17 +376,14 @@ function buildSlidesP() {
   }
   // supplies
   S.supplies.forEach(sp => {
-    const all = sp.photos.filter(Boolean), cfg = plOf(sp), chunks = []; const per = PER(cfg, 2);
+    const all = sp.photos.filter(Boolean), cfg = plOf(sp), chunks = []; const per = PER(cfg, 6);
     for (let i = 0; i < Math.max(1, all.length); i += per) chunks.push(all.slice(i, i + per));
     chunks.forEach(ph => {
       const s = { els: [] };
       s.els.push(R(20, 150, W - 40, 80, { fill: COL.sand }));
       s.els.push(T(20, 150, W - 40, 80, 'التوريدات الخاصة بالمشروع', { size: 40, bold: true }));
       const n0s = s.els.length;
-      if (cfg.frame !== 'auto' || cfg.fit !== 'cover' || cfg.per > 2) { if (ph.length) photoGrid(s, ph, 260, 880, cfg); else s.els.push(R(90, 260, 900, 880, { fill: COL.grey, line: '#ccc' })); }
-      else if (ph.length === 1) s.els.push(I(90, 260, 900, 880, ph[0], { r: 18, shadow: true }));
-      else if (ph.length >= 2) { s.els.push(I(90, 260, 900, 430, ph[0], { r: 18, shadow: true })); s.els.push(I(90, 710, 900, 430, ph[1], { r: 18, shadow: true })); }
-      else s.els.push(R(90, 260, 900, 880, { fill: COL.grey, line: '#ccc' }));
+      if (ph.length) photoGrid(s, ph, 260, 880, cfg); else s.els.push(R(30, 260, 1020, 880, { fill: COL.grey, line: '#ccc' }));
       scaleFrom(s, n0s, sp.scale);
       s.els.push(R(190, 1180, 700, 96, { fill: COL.dark, r: 48 }));
       s.els.push(T(190, 1180, 700, 96, sp.material || '', { size: 36, bold: true, color: '#fff' }));
@@ -604,7 +602,7 @@ function renderEditor() {
   const qy = S.qty || [];
   const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف (اختيار الأعمدة)</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'qty');this.value=''"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
   const sS = `<div class="row"><button onclick="saveReport()">حفظ تقرير اليوم</button></div><div id="savedList" class="hint">...</div>`;
-  const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inpC(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}${rng(`supplies.${i}.scale`, sp.scale, 40, 100, 'حجم الصور')}${plUI(`supplies.${i}`, sp)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files,12)"><div class="hint">الافتراضي صورتان في الصفحة، غيّره من تنسيق الصور</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
+  const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inpC(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}${rng(`supplies.${i}.scale`, sp.scale, 40, 100, 'حجم الصور')}${plUI(`supplies.${i}`, sp)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files)"><div class="hint">عدد الصور في الصفحة من تنسيق الصور (الافتراضي 6)</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
   const s4 = `<datalist id="cats">${CATS.map(c => `<option value="${c}">`).join('')}</datalist>` + S.works.map((w, i) => `<div class="card"><div class="row"><b>عمل ${i + 1}</b><button class="sm" onclick="mv('works',${i},-1)">↑</button><button class="sm" onclick="mv('works',${i},1)">↓</button><button class="sm" onclick="dup(${i})">نسخ</button><button class="sm red" onclick="del('works',${i})">×</button></div>
     <label>القسم</label><input type="text" list="cats" value="${esc(w.cat)}" oninput="upd('works.${i}.cat',this.value)">
     <label>الأعمال</label>${inp(`works.${i}.work`, w.work, 'مثال: لياسة')}
@@ -796,16 +794,18 @@ async function exportDOCX_() {
   const table = rows => new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows });
   const photosTable = async (arr, cols0, mw0, mh0, ph, defPer) => {
     ph = ph || { frame: 'auto', fit: 'cover', per: 0 }; let cols = cols0, mw = mw0, mh = mh0;
+    const gmm = GAPMM(ph), pmm = PADMM(ph), gpx = gmm * 3.7795, ppx = pmm * 3.7795, gtw = Math.round(gmm * 56.7), ptw = Math.round(pmm * 56.7);
+    { const [pw1, ph1] = docSize(), aw0 = (pw1 - (mgS().l + mgS().r) * 56.7) / 15 - 20 - 2 * ppx, ah0 = (ph1 - (mgS().t + mgS().b) * 56.7) / 15 - 230 - 2 * ppx; mw = aw0 / cols0 - gpx; mh = ah0 / Math.ceil(arr.length / cols0) - gpx; if (arr.length === 1) { mh = ah0 - gpx; mw = Math.min(mw, mh * 0.65); } }
     if (ph.frame !== 'auto' || ph.fit !== 'cover' || ph.per) {
       const n = arr.length, per = ph.per || defPer || 6, nn = Math.min(n, per); const lnd = arr.slice(0, nn).filter(c => { const d = dimsOf(c); return d.w >= d.h; }).length; cols = colsFor(Math.max(1, nn), ph.fit === 'auto' && ph.frame === 'auto' ? (lnd * 2 >= nn ? 'l' : 'p') : ph.frame);
-      const [pw1, ph1] = docSize(), aw = (pw1 - (mgS().l + mgS().r) * 56.7) / 15 - 20, ah = (ph1 - (mgS().t + mgS().b) * 56.7) / 15 - 170, rws = Math.ceil(Math.max(1, nn) / cols);
-      mw = aw / cols - 12; mh = ah / rws - 14; const ar = ph.fit === 'auto' ? 0 : frameAR(ph.frame); if (ar) { mw = Math.min(mw, mh * ar); mh = mw / ar; }
+      const [pw1, ph1] = docSize(); let aw = (pw1 - (mgS().l + mgS().r) * 56.7) / 15 - 20, ah = (ph1 - (mgS().t + mgS().b) * 56.7) / 15 - 170; const rws = Math.ceil(Math.max(1, nn) / cols);
+      aw -= 2 * ppx; ah -= 2 * ppx; mw = aw / cols - gpx; mh = ah / rws - gpx; const ar = ph.fit === 'auto' ? 0 : frameAR(ph.frame); if (ar) { mw = Math.min(mw, mh * ar); mh = mw / ar; }
     }
     const crop = ph.fit === 'cover' && ph.frame !== 'auto';
     const arr2 = crop ? await Promise.all(arr.map(a => cropCover(a, mw * 2, mh * 2))) : arr;
     arr = arr2;
-    const rows = []; for (let i = 0; i < arr.length; i += cols) { const cells = []; for (let j = 0; j < cols; j++) { const src = arr[i + j]; const r = src ? await pic(src, mw, mh) : null; cells.push(new D.TableCell({ borders: { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } }, children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 60, after: 60 }, children: r ? [r] : [] })] })); } rows.push(new D.TableRow({ children: cells })); }
-    return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows });
+    const rows = []; for (let i = 0; i < arr.length; i += cols) { const cells = []; for (let j = 0; j < cols; j++) { const src = arr[i + j]; const r = src ? await pic(src, mw, mh) : null; cells.push(new D.TableCell({ borders: { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } }, margins: { top: Math.round(gtw / 2), bottom: Math.round(gtw / 2), left: Math.round(gtw / 2), right: Math.round(gtw / 2) }, children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: r ? [r] : [] })] })); } rows.push(new D.TableRow({ children: cells })); }
+    const tw = Math.round(cols * (mw + gpx) * 15); return new D.Table({ visuallyRightToLeft: true, alignment: D.AlignmentType.CENTER, width: { size: tw, type: D.WidthType.DXA }, columnWidths: Array(cols).fill(Math.round(tw / cols)), rows });
   };
   const ch = [];
   // cover
@@ -896,7 +896,7 @@ async function exportDOCX_() {
   }
   for (const sp of S.supplies) {
     ch.push(para('التوريدات الخاصة بالمشروع', { bold: true, size: 36, brk: true }));
-    ch.push(await photosTable(sp.photos.filter(Boolean), 1, 460, 300, plOf(sp), 2));
+    ch.push(await (async () => { const ph = sp.photos.filter(Boolean); return photosTable(ph, ph.length === 1 ? 1 : (ph.length === 2 || ph.length === 4 ? 2 : 3), ph.length === 1 ? 300 : (ph.length === 2 || ph.length === 4 ? 230 : 150), ph.length === 1 ? 420 : 260, plOf(sp), 6); })());
     ch.push(para(sp.material || '', { bold: true, size: 30 }));
     if (sp.supplier) ch.push(para('المورد: ' + sp.supplier, { size: 26 }));
   }
