@@ -6,9 +6,9 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100 }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [] });
+const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [] });
 let S = blank();
-const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; };
+const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; S.manpower.image = ''; S.settings.sheet = Object.assign({ scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 }, S.settings.sheet); };
 const openSet = new Set(['s1']);
 
 /* ---------- storage (IndexedDB, with localStorage fallback) ---------- */
@@ -121,12 +121,13 @@ function onePageSheet() {
   const top = 215, bottomLimit = 1415, gap = 14;
   const half = Math.ceil(d.labor.length / 2), bottomRows = Math.max(d.staff.length + 2, d.equip.length + 2, d.summary.length + 1);
   const totalRows = (half + 1) + (bottomRows + 0);
-  let rh = Math.floor((bottomLimit - top - gap - 22) / Math.max(1, totalRows)); rh = Math.max(16, Math.min(44, rh));
+  const sh = st.sheet || {}; let rh = Math.floor((bottomLimit - top - gap - 22) / Math.max(1, totalRows)); rh = Math.max(16, Math.min(44, rh)); rh = Math.max(12, Math.round(rh * (sh.rowH || 100) / 100));
   const fs = Math.max(9, Math.round(rh * 0.52));
   const mini = (x, y, cols, rows, fills) => {
     let yy = y; rows.forEach((cells, ri) => { let xx = x + cols.reduce((a, c) => a + c[1], 0); cols.forEach((c, ci) => { xx -= c[1]; const t = cells[ci] == null ? '' : String(cells[ci]); const f = ri === 0 && fills.head ? fills.head : (cells.foot ? COL.sand : (ri % 2 ? COL.grey : '#fff')); const lim = c[1] / (fs * 0.5); const size = t.length > lim * 1.8 ? Math.max(7, Math.round(fs * 0.62)) : (t.length > lim ? Math.max(8, Math.round(fs * 0.8)) : fs); s.els.push(R(xx, yy, c[1], rh, { fill: f, line: COL.line })); s.els.push(T(xx + 2, yy, c[1] - 4, rh, t, { size, bold: ri === 0 || !!cells.foot, color: ri === 0 && fills.head ? '#fff' : '#222' })); }); yy += rh; }); return yy;
   };
-  const lc = [['م', 34], ['البند', 226], ['المقاول', 90], ['العدد', 44], ['مكان العمل', 116]];
+  const vw = [226 * (sh.wItem || 100) / 100, 90 * (sh.wContr || 100) / 100, 116 * (sh.wPlace || 100) / 100], vs = vw.reduce((a, b) => a + b, 0), vk = 432 / vs;
+  const lc = [['م', 34], ['البند', Math.round(vw[0] * vk)], ['المقاول', Math.round(vw[1] * vk)], ['العدد', 44], ['مكان العمل', 432 - Math.round(vw[0] * vk) - Math.round(vw[1] * vk)]];
   const hd = lc.map(c => c[0]);
   const A = d.labor.slice(0, half), B = d.labor.slice(half);
   mini(30 + 510 + 0, top, lc, [hd].concat(A), { head: COL.dark }); // right-hand table is first in RTL reading
@@ -139,6 +140,10 @@ function onePageSheet() {
   if (d.equip.length) mini(1050 - 400 - gap - 330, y2, ec, erows, { head: COL.dark });
   const mrows = [mc.map(c => c[0])].concat(d.summary.map((r, i) => { const a = r.slice(); if (i >= d.nSum) a.foot = true; return a; }));
   mini(30, y2, mc, mrows, { head: COL.dark });
+  // fit everything on exactly one page, then apply the user's scale and position
+  let maxY = 0; s.els.forEach((e, i) => { if (i > 0) maxY = Math.max(maxY, e.y + e.h); });
+  const kf = maxY > bottomLimit ? (bottomLimit - top) / (maxY - top) : 1, k = kf * (sh.scale || 100) / 100;
+  s.els.forEach((e, i) => { if (i === 0) return; e.x = W / 2 + (e.x - W / 2) * k + (sh.dx || 0); e.y = top + (e.y - top) * k + (sh.dy || 0); e.w *= k; e.h *= k; if (e.t === 'text') e.size = Math.max(4, e.size * k); });
   headerEls(s); return s;
 }
 function tablePages(t) {
@@ -188,11 +193,11 @@ function buildSlidesP() {
   const mp = S.manpower;
   if (st.onePage && ((mp.labor || []).length || (mp.staff || []).length)) out.push(onePageSheet());
   else mpTables().forEach(t => tablePages(t).forEach(sl => out.push(sl)));
-  if (mp.image || mp.rows.length) {
-    const rowsPer = 17, pages = mp.image ? 1 : Math.max(1, Math.ceil(mp.rows.length / rowsPer));
+  if (mp.rows.length) {
+    const rowsPer = 17, pages = Math.max(1, Math.ceil(mp.rows.length / rowsPer));
     for (let p = 0; p < pages; p++) {
       const s = { els: [] };
-      s.els.push(T(20, 160, W - 40, 90, 'بيان أعداد اليد العاملة بالموقع', { size: 44, bold: true }));
+      s.els.push(T(20, 160, W - 40, 90, 'الكادر الفني', { size: 44, bold: true }));
       if (mp.image) s.els.push(I(30, 270, W - 60, 1110, mp.image, { fit: 'contain' }));
       else {
         const cols = [['م', 70], ['المسمى الوظيفي', 450], ['الشركة / المقاول', 360], ['العدد', 160]];
@@ -201,7 +206,7 @@ function buildSlidesP() {
         draw(cols.map(c => c[0]), COL.dark, true, '#fff');
         const slice = mp.rows.slice(p * rowsPer, (p + 1) * rowsPer);
         slice.forEach((r, i) => draw([String(p * rowsPer + i + 1), r.role || '', r.company || '', String(r.count || '')], (i % 2 ? COL.grey : '#fff'), false));
-        if (p === pages - 1) { const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0); draw(['', 'إجمالي اليد العاملة', '', String(tot)], COL.sand, true); }
+        if (p === pages - 1) { const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0); draw(['', 'إجمالي الكادر الفني', '', String(tot)], COL.sand, true); }
       }
       headerEls(s); out.push(s);
     }
@@ -380,6 +385,7 @@ function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم �
 
 /* ---------- editor ---------- */
 function upd(path, v) { const k = path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; save(); renderPreview(); }
+const rngU = (path, val, min, max, label, unit) => `<label>${label}: <b>${val == null ? 0 : val}${unit}</b></label><input type="range" min="${min}" max="${max}" value="${val == null ? 0 : val}" oninput="upd('${path}',+this.value);this.previousElementSibling.querySelector('b').textContent=this.value+'${unit}'">`;
 const rng = (path, val, min, max, label) => `<label>${label}: <b>${val || 100}%</b></label><input type="range" min="${min}" max="${max}" value="${val || 100}" oninput="upd('${path}',+this.value);this.previousElementSibling.querySelector('b').textContent=this.value+'%'">`;
 let CONTR = [];
 const saveContr = () => DB.set('contractors', CONTR);
@@ -413,14 +419,14 @@ function renderEditor() {
    <button class="dark sm" onclick="loadDemo()">تحميل مثال تجريبي</button>`;
   const mp = S.manpower;
   const s2 = `${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inpC(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
-   <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة صف</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
-   <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>
-   <label>أو ارفع صورة لجدول اليد العاملة (بدل الجدول)</label><div class="row">${mp.image ? `<img src="${mp.image}" style="height:40px"><button class="sm red" onclick="S.manpower.image='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('manpower.image',this.files[0],false,2000)"></div>`;
-  const mpx = S.manpower;
+   <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة فرد / وظيفة</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
+   <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>`;
+  const mpx = S.manpower, sh = S.settings.sheet || {};
   const sX = `<div class="row"><button onclick="document.getElementById('xf').click()">استيراد تلقائي (تنسيق تقرير العمالة والمعدات)</button></div><input id="xf" type="file" accept=".xlsx,.xls" hidden onchange="importFile('sheet',this.files[0]);this.value=''">
    <div class="row"><button class="dark" onclick="document.getElementById('xm').click()">استيراد من أي ملف (اختيار الأعمدة)</button></div><input id="xm" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'labor');this.value=''"><p class="hint">يقرأ ملف تقرير العمالة والمعدات بنفس تنسيقه: الكادر الإداري والهندسي، العمالة بالمقاول ومكان العمل، والمعدات. بعد الاستيراد تقدر تعدّل كل رقم هنا.</p>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${S.settings.onePage ? 'checked' : ''} onchange="upd('settings.onePage',this.checked)"> عرض شيت الأعداد (العمالة + الكادر + المعدات + الملخص) في صفحة واحدة</label>
+   ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%')}${rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%')}${rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
    <b>الكادر الإداري والهندسي</b>` + (mpx.staff || []).map((r, i) => `<div class="row">${inp(`manpower.staff.${i}.role`, r.role, 'التخصص')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.staff.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.staff',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.staff.push({role:'',count:''});save();renderAll()">+ إضافة</button>
    <br><br><b>العمالة</b>` + (mpx.labor || []).map((r, i) => `<div class="card"><div class="row">${inp(`manpower.labor.${i}.item`, r.item, 'البند')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.labor.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.labor',${i})">×</button></div><div class="row">${inpC(`manpower.labor.${i}.contractor`, r.contractor, 'المقاول')}${inp(`manpower.labor.${i}.place`, r.place, 'مكان العمل')}</div></div>`).join('') + `<button class="sm" onclick="S.manpower.labor.push({item:'',contractor:'',count:'',place:''});save();renderAll()">+ إضافة بند عمالة</button>
    <br><br><b>المعدات</b>` + (mpx.equip || []).map((r, i) => `<div class="row">${inp(`manpower.equip.${i}.name`, r.name, 'المعدة')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.equip.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.equip',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.equip.push({name:'',count:''});save();renderAll()">+ إضافة معدة</button>`;
@@ -439,7 +445,7 @@ function renderEditor() {
     <label>عنوان الصفحة</label>${inp(`pages.${i}.title`, pg.title, 'مثال: ملاحظات الموقع')}
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}${rng(`pages.${i}.scale`, pg.scale, 40, 100, 'حجم الصور')}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
-  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('sx', '٢. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', '٢-أ. جدول يد عاملة بسيط (بديل)', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', '٨. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
+  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('sx', '٢. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', '٢-أ. الكادر الفني', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', '٨. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
   refreshSaved();
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
@@ -499,7 +505,7 @@ async function importFile(kind, f) {
       const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); let res = null;
       for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) break; }
       if (!res) return toast('ما لقيتش تنسيق العمالة والمعدات في الملف');
-      S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip;
+      S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip; S.settings.onePage = true;
       if (res.project && !S.settings.project) S.settings.project = res.project;
       save(); renderAll(); toast('تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة'); openSet.add('sx'); renderEditor();
     } catch (e) { console.error(e); toast('تعذر قراءة الملف'); }
@@ -529,7 +535,7 @@ const TARGETS = {
   staff: { name: 'الكادر الإداري والهندسي', path: 'manpower.staff', fields: [['role', 'التخصص / المسمى', ['تخصص', 'مسمى', 'وظيف', 'role']], ['count', 'العدد', ['عدد', 'count']]] },
   equip: { name: 'المعدات', path: 'manpower.equip', fields: [['name', 'المعدة', ['معد', 'ماكين', 'equip']], ['count', 'العدد', ['عدد', 'count']]] },
   qty: { name: 'الكميات', path: 'qty', fields: [['item', 'البند', ['بند', 'وصف', 'item']], ['unit', 'الوحدة', ['وحد', 'unit']], ['qty', 'كمية اليوم', ['يوم', 'كمي', 'qty']], ['total', 'الإجمالي', ['إجمالي', 'اجمالي', 'تراكم', 'total']]] },
-  mp: { name: 'جدول يد عاملة بسيط', path: 'manpower.rows', fields: [['role', 'المسمى الوظيفي', ['مسمى', 'وظيف', 'role']], ['company', 'الشركة', ['شركة', 'مقاول', 'company']], ['count', 'العدد', ['عدد', 'count']]] }
+  mp: { name: 'الكادر الفني', path: 'manpower.rows', fields: [['role', 'المسمى الوظيفي', ['مسمى', 'وظيف', 'role']], ['company', 'الشركة', ['شركة', 'مقاول', 'company']], ['count', 'العدد', ['عدد', 'count']]] }
 };
 let MAP = null;
 const colName = i => { let n = '', k = i + 1; while (k > 0) { const m = (k - 1) % 26; n = String.fromCharCode(65 + m) + n; k = Math.floor((k - 1) / 26); } return n; };
@@ -623,21 +629,29 @@ async function exportDOCX_() {
   if (st.hero) { const r = await pic(st.hero, 520, 420); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 200 }, children: [r] })); }
   // manpower (imported sheet)
   if (st.onePage && ((S.manpower.labor || []).length || (S.manpower.staff || []).length)) {
-    const d = sheetData(), fsz = 13;
-    const c2 = (t, o = {}) => new D.TableCell({ borders, width: o.w ? { size: o.w, type: D.WidthType.PERCENTAGE } : undefined, shading: o.fill ? { type: D.ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, margins: { top: 0, bottom: 0, left: 40, right: 40 }, children: [para(t, { bold: o.bold, size: fsz, before: 0, after: 0, color: o.color })] });
-    const mk = (hdr, rows, w, foot) => { const r = [new D.TableRow({ children: hdr.map((h, i) => c2(h, { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })]; rows.forEach((x, i) => r.push(new D.TableRow({ children: x.map((v, k) => c2(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) }))); (foot || []).forEach(x => r.push(new D.TableRow({ children: x.map((v, k) => c2(v, { w: w[k], fill: 'B8A58C', bold: true })) }))); return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: r }); };
-    ch.push(para('بيان أعداد اليد العاملة والمعدات بالموقع', { bold: true, size: 28, brk: true, before: 0, after: 40 }));
+    const d = sheetData(), sh = st.sheet || {};
     const half = Math.ceil(d.labor.length / 2), A = d.labor.slice(0, half), B = d.labor.slice(half), pad = ['', '', '', '', ''];
+    const bottomRows = Math.max(d.staff.length + 2, d.equip.length + 2, d.summary.length + 1);
+    const pageH = isLand() ? 11906 : 16838, usable = pageH - 3300 - (sh.dy > 0 ? sh.dy * 4 : 0);
+    const kf = (sh.scale || 100) / 100;
+    const rhT = Math.max(100, Math.min(330, Math.floor(usable / (half + 1 + bottomRows + 1)))) , rh = Math.round(rhT * kf * (sh.rowH || 100) / 100);
+    const fsz = Math.max(6, Math.min(20, Math.round(rh * 0.075)));
+    const c2 = (t, o = {}) => new D.TableCell({ borders, width: o.w ? { size: o.w, type: D.WidthType.PERCENTAGE } : undefined, shading: o.fill ? { type: D.ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, margins: { top: 0, bottom: 0, left: 30, right: 30 }, verticalAlign: D.VerticalAlign.CENTER, children: [para(t, { bold: o.bold, size: fsz, before: 0, after: 0, color: o.color })] });
+    const row = (cells, w, fill, bold, color) => new D.TableRow({ height: { value: rh, rule: D.HeightRule.EXACT }, cantSplit: true, children: cells.map((v, k) => c2(v, { w: w[k], fill, bold, color })) });
+    const ind = { size: Math.round((sh.dx || 0) * -8), type: D.WidthType.DXA };
+    const mk = (hdr, rows, w, foot) => { const r = [row(hdr, w, '2B2B2B', true, 'FFFFFF')]; rows.forEach((x, i) => r.push(row(x, w, i % 2 ? 'F3F1ED' : undefined))); (foot || []).forEach(x => r.push(row(x, w, 'B8A58C', true))); return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, indent: ind, rows: r }); };
+    ch.push(para('بيان أعداد اليد العاملة والمعدات بالموقع', { bold: true, size: 28, brk: true, before: Math.max(0, (sh.dy || 0) * 4), after: 40 }));
     const rows = A.map((a, i) => a.concat(B[i] || pad));
-    const hd = ['م', 'البند', 'المقاول', 'العدد', 'مكان العمل'], w10 = [4, 17, 8, 4, 12];
+    const vw = [17 * (sh.wItem || 100) / 100, 8 * (sh.wContr || 100) / 100, 12 * (sh.wPlace || 100) / 100], vk = 37 / (vw[0] + vw[1] + vw[2]);
+    const w10 = [4, vw[0] * vk, vw[1] * vk, 4, vw[2] * vk].map(x => Math.round(x * 10) / 10), hd = ['م', 'البند', 'المقاول', 'العدد', 'مكان العمل'];
     ch.push(mk(hd.concat(hd), rows, w10.concat(w10).map(x => x * 2)));
-    ch.push(para('', { size: 6, before: 0, after: 0 }));
+    ch.push(para('', { size: 4, before: 0, after: 0 }));
     const nb = { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } };
     const wrap = t => new D.TableCell({ borders: nb, width: { size: 33, type: D.WidthType.PERCENTAGE }, children: [t, new D.Paragraph({ spacing: { before: 0, after: 0 }, children: [] })] });
     const parts = [wrap(mk(['التخصص', 'العدد'], d.staff, [80, 20], [['المجموع', String(d.staffT)]]))];
     if (d.equip.length) parts.push(wrap(mk(['المعدة', 'العدد'], d.equip, [80, 20], [['إجمالي المعدات', String(d.eqT)]])));
     parts.push(wrap(mk(['الملخص', 'العدد'], d.summary.slice(0, d.nSum), [75, 25], d.summary.slice(d.nSum))));
-    ch.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: [new D.TableRow({ children: parts })] }));
+    ch.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: [new D.TableRow({ cantSplit: true, children: parts })] }));
   } else for (const t of mpTables()) {
     ch.push(para(t.title, { bold: true, size: 36, brk: true }));
     const tw = t.cols.reduce((a, c) => a + c[1], 0), w = t.cols.map(c => Math.round(c[1] / tw * 100));
@@ -648,15 +662,15 @@ async function exportDOCX_() {
   }
   // manpower (simple)
   const mp = S.manpower;
-  if (mp.image || mp.rows.length) {
-    ch.push(para('بيان أعداد اليد العاملة بالموقع', { bold: true, size: 36, brk: true }));
+  if (mp.rows.length) {
+    ch.push(para('الكادر الفني', { bold: true, size: 36, brk: true }));
     if (mp.image) { const r = await pic(mp.image, 560, 760); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [r] })); }
     else {
       const hd = ['م', 'المسمى الوظيفي', 'الشركة / المقاول', 'العدد'], w = [8, 42, 35, 15];
       const rows = [new D.TableRow({ tableHeader: true, children: hd.map((h, i) => cell(h, { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })];
       mp.rows.forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.role, r.company, r.count].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
       const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0);
-      rows.push(new D.TableRow({ children: [cell('', { w: w[0], fill: 'B8A58C' }), cell('إجمالي اليد العاملة', { w: w[1], fill: 'B8A58C', bold: true }), cell('', { w: w[2], fill: 'B8A58C' }), cell(String(tot), { w: w[3], fill: 'B8A58C', bold: true })] }));
+      rows.push(new D.TableRow({ children: [cell('', { w: w[0], fill: 'B8A58C' }), cell('إجمالي الكادر الفني', { w: w[1], fill: 'B8A58C', bold: true }), cell('', { w: w[2], fill: 'B8A58C' }), cell(String(tot), { w: w[3], fill: 'B8A58C', bold: true })] }));
       ch.push(table(rows));
     }
   }
