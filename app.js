@@ -64,7 +64,7 @@ function headerEls(slide) {
   const st = S.settings, logos = st.logos.filter(Boolean);
   const els = [];
   const showHead = !(st.coverOnly && !slide.cover);
-  if (logos[0] && !st.noWatermark) els.push(I(120, 330, 840, 760, logos[0], { fit: 'contain', opacity: 0.07 }));
+  { const wm = wmS(); if (wm.img && wm.on) { const ww = W * wm.size / 100, wh = Math.min(Hc() * 0.8, ww * 1.2); els.push(I((W - ww) / 2, (Hc() - wh) / 2, ww, wh, wm.img, { fit: 'contain', opacity: wm.op / 100 })); } }
   if (showHead) els.push(R(0, 0, W, 134, { fill: COL.dark }));
   if (!showHead) { } else if (logos.length) {
     const n = logos.length, gap = 14, sw = Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
@@ -208,6 +208,7 @@ function tablePages(t) {
   }
   return pages;
 }
+const wmS = () => { const w = S.settings.wm = S.settings.wm || {}; if (w.on === undefined) w.on = true; if (w.op == null) w.op = 10; if (w.size == null) w.size = 70; return w; };
 const isLand = () => (S.settings.orient === 'l');
 const PG = { tpl: [15, 20, 'القالب الأصلي 15×20 بوصة'], a4: [8.268, 11.693, 'A4'], a3: [11.693, 16.535, 'A3'] };
 const pgKey = () => PG[S.settings.page] ? S.settings.page : 'a4';
@@ -463,12 +464,15 @@ function renderEditor() {
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
-   <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، والأول يظهر كعلامة مائية)</label>${logos}
+   <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، ويمكنك رفع علامة مائية منفصلة أدناه)</label>${logos}
    ${logoSliders}
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
    <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
-   <label><input type="checkbox" ${st.noWatermark ? 'checked' : ''} onchange="upd('settings.noWatermark',this.checked)"> إخفاء العلامة المائية</label>
+   <div class="card"><b>العلامة المائية (صورة خاصة بك)</b>
+    <div class="row">${wmS().img ? `<img src="${wmS().img}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm red" onclick="S.settings.wm.img='';save();renderAll()">حذف</button>` : ''}<button class="dark" onclick="document.getElementById('wmF').click()">${wmS().img ? 'تغيير الصورة' : '+ رفع صورة'}</button><input id="wmF" type="file" accept="image/*" style="display:none" onchange="setWm(this.files[0])"></div>
+    <label><input type="checkbox" ${wmS().on ? 'checked' : ''} onchange="wmS().on=this.checked;save();renderAll()"> إظهار العلامة المائية</label>
+    ${rngU('settings.wm.op', wmS().op, 2, 60, 'الشفافية (الظهور)', '%')}${rngU('settings.wm.size', wmS().size, 20, 100, 'الحجم', '%')}</div>
    ${rng('settings.heroScale', st.heroScale, 50, 100, 'حجم صورة الغلاف')}
    <p class="hint">الشعارات واسم المشروع تتحفظ على جهازك فقط، ولا تتبعت لأي مكان.</p>
    <button class="dark sm" onclick="loadDemo()">تحميل مثال تجريبي</button>`;
@@ -508,6 +512,7 @@ function renderEditor() {
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
 function renderAll() { renderEditor(); renderPreview(); }
+async function setWm(f) { if (!f) return; wmS().img = await readImg(f, 900, true); wmS().on = true; save(); renderAll(); }
 async function addLogos(fl) { for (const f of fl) S.settings.logos.push(await readImg(f, 700, true)); save(); renderAll(); }
 async function setLogo(i, f) { if (!f) return; S.settings.logos[i] = await readImg(f, 700, true); save(); renderAll(); }
 function mvLogo(i, d) { const L = S.settings.logos, j = i + d; if (j < 0 || j >= L.length) return; const sc = S.settings.logoScale = S.settings.logoScale || []; while (sc.length < L.length) sc.push(100); [L[i], L[j]] = [L[j], L[i]]; [sc[i], sc[j]] = [sc[j], sc[i]]; save(); renderAll(); }
@@ -791,7 +796,14 @@ async function exportDOCX_() {
   // header logos
   const logos = st.logos.filter(Boolean), hr = [];
   for (const [li, l] of logos.entries()) { const lk = ((st.logoScale || [])[li] || 100) / 100; const r = await pic(l, Math.round(110 * lk), Math.round(40 * lk)); if (r) { hr.push(r); hr.push(run('   ')); } }
-  const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: hr })] });
+  const wmr = [], wm = wmS();
+  if (wm.img && wm.on) { try {
+    const im = await loadImg(wm.img), [pw0, ph0] = docSize(), kpx = 96 / 1440, ww = pw0 * kpx * wm.size / 100, k = Math.min(ww / im.width, ph0 * kpx * 0.8 / im.height);
+    const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const cx = cv.getContext('2d'); cx.globalAlpha = wm.op / 100; cx.drawImage(im, 0, 0);
+    const d = cv.toDataURL('image/png');
+    wmr.push(new D.ImageRun({ type: 'png', data: bytes(d), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) }, floating: { horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, align: D.HorizontalPositionAlign.CENTER }, verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, align: D.VerticalPositionAlign.CENTER }, behindDocument: true, allowOverlap: true, wrap: { type: D.TextWrappingType.NONE } } }));
+  } catch (e) { console.warn('wm', e); } }
+  const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: hr.concat(wmr) })] });
   const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
