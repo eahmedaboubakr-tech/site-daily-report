@@ -405,7 +405,7 @@ function renderEditor() {
    <label>الشعارات (حتى 4، تترتب تلقائياً في شريط أعلى الصفحة، والأول يظهر كعلامة مائية)</label>${logos}
    ${logoSliders}
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
-   <label>صورة الغلاف (المشروع)</label><div class="row">${st.hero ? `<img src="${st.hero}" style="height:40px"><button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('settings.hero',this.files[0])"></div>
+   <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
    <label><input type="checkbox" ${st.noWatermark ? 'checked' : ''} onchange="upd('settings.noWatermark',this.checked)"> إخفاء العلامة المائية</label>
    ${rng('settings.heroScale', st.heroScale, 50, 100, 'حجم صورة الغلاف')}
