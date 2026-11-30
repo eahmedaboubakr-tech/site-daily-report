@@ -6,7 +6,7 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '' }, manpower: { rows: [], image: '' }, supplies: [], works: [], pages: [] });
+const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '' }, manpower: { rows: [], image: '' }, qty: [], supplies: [], works: [], pages: [] });
 let S = blank();
 const openSet = new Set(['s1']);
 
@@ -111,6 +111,20 @@ function buildSlides() {
         slice.forEach((r, i) => draw([String(p * rowsPer + i + 1), r.role || '', r.company || '', String(r.count || '')], (i % 2 ? COL.grey : '#fff'), false));
         if (p === pages - 1) { const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0); draw(['', 'إجمالي اليد العاملة', '', String(tot)], COL.sand, true); }
       }
+      headerEls(s); out.push(s);
+    }
+  }
+  // quantities
+  if ((S.qty || []).length) {
+    const rowsPer = 17, pages = Math.ceil(S.qty.length / rowsPer);
+    for (let p = 0; p < pages; p++) {
+      const s = { els: [] };
+      s.els.push(T(20, 160, W - 40, 90, 'الكميات المنفذة', { size: 44, bold: true }));
+      const cols = [['م', 70], ['البند', 480], ['الوحدة', 150], ['كمية اليوم', 170], ['الإجمالي', 170]];
+      const rh = 62; let y = 280;
+      const draw = (cells, fill, bold, color) => { let x = 30 + 1020; cols.forEach((c, i) => { x -= c[1]; tableCell(s.els, x, y, c[1], rh, cells[i], { fill, text: { bold, color: color || '#222', size: 24 } }); }); y += rh; };
+      draw(cols.map(c => c[0]), COL.dark, true, '#fff');
+      S.qty.slice(p * rowsPer, (p + 1) * rowsPer).forEach((r, i) => draw([String(p * rowsPer + i + 1), r.item || '', r.unit || '', String(r.qty == null ? '' : r.qty), String(r.total == null ? '' : r.total)], i % 2 ? COL.grey : '#fff', false));
       headerEls(s); out.push(s);
     }
   }
@@ -232,7 +246,7 @@ function exportPDF() { toast('اختر "Save as PDF" / حفظ كـ PDF من نا
 window.addEventListener('afterprint', fitSlides);
 function backup() { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'daily-report-backup-' + S.settings.date + '.json'; a.click(); }
 document.getElementById('restoreF').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; try { S = Object.assign(blank(), JSON.parse(await f.text())); save(); renderAll(); toast('تم الاسترجاع'); } catch (e) { toast('الملف غير صالح'); } ev.target.value = ''; });
-function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم الاحتفاظ بالشعارات واسم المشروع وحذف باقي البيانات (يفضل عمل نسخة احتياطية أولاً).')) return; const o = S.settings; S = blank(); S.settings.project = o.project; S.settings.logos = o.logos; S.settings.title = o.title; save(); renderAll(); }
+function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم حفظ تقرير اليوم الحالي في التقارير المحفوظة، والاحتفاظ بالشعارات واسم المشروع والوظائف (بدون أعداد).')) return; const o = S.settings, rows = S.manpower.rows; saveReport().then(() => { S = blank(); S.settings.project = o.project; S.settings.logos = o.logos; S.settings.title = o.title; S.settings.coverOnly = o.coverOnly; S.settings.noWatermark = o.noWatermark; S.manpower.rows = rows.map(r => ({ role: r.role, company: r.company, count: '' })); save(); renderAll(); }); }
 
 /* ---------- editor ---------- */
 function upd(path, v) { const k = path.split('.'); let o = S; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; save(); renderPreview(); }
@@ -258,7 +272,11 @@ function renderEditor() {
   const mp = S.manpower;
   const s2 = `${mp.rows.map((r, i) => `<div class="card"><div class="row">${inp(`manpower.rows.${i}.role`, r.role, 'المسمى الوظيفي')}<input type="number" min="0" value="${esc(r.count)}" placeholder="العدد" oninput="upd('manpower.rows.${i}.count',this.value)" style="max-width:90px"><button class="sm red" onclick="del('manpower.rows',${i})">×</button></div>${inp(`manpower.rows.${i}.company`, r.company, 'الشركة / المقاول')}</div>`).join('')}
    <div class="row"><button onclick="S.manpower.rows.push({role:'',company:'',count:''});save();renderAll()">+ إضافة صف</button><button class="dark" onclick="addRoles()">إضافة الوظائف الشائعة</button></div>
+   <div class="row"><button class="dark" onclick="document.getElementById('mf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('mp')">تحميل نموذج الملف</button></div><input id="mf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('mp',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: المسمى الوظيفي، الشركة، العدد</p>
    <label>أو ارفع صورة لجدول اليد العاملة (بدل الجدول)</label><div class="row">${mp.image ? `<img src="${mp.image}" style="height:40px"><button class="sm red" onclick="S.manpower.image='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('manpower.image',this.files[0],false,2000)"></div>`;
+  const qy = S.qty || [];
+  const sQ = `<div class="row"><button onclick="document.getElementById('qf').click()">استيراد من ملف Excel / CSV</button><button class="dark" onclick="downloadTemplate('qty')">تحميل نموذج الملف</button></div><input id="qf" type="file" accept=".xlsx,.xls,.csv" hidden onchange="importFile('qty',this.files[0]);this.value=''"><p class="hint">أعمدة الملف: البند، الوحدة، كمية اليوم، الإجمالي (اختياري)</p>` + qy.map((r, i) => `<div class="card"><div class="row">${inp(`qty.${i}.item`, r.item, 'البند')}<button class="sm red" onclick="del('qty',${i})">×</button></div><div class="row">${inp(`qty.${i}.unit`, r.unit, 'الوحدة')}${inp(`qty.${i}.qty`, r.qty, 'كمية اليوم')}${inp(`qty.${i}.total`, r.total, 'الإجمالي')}</div></div>`).join('') + `<button onclick="S.qty=S.qty||[];S.qty.push({item:'',unit:'',qty:'',total:''});save();renderAll()">+ إضافة بند</button>`;
+  const sS = `<div class="row"><button onclick="saveReport()">حفظ تقرير اليوم</button></div><div id="savedList" class="hint">...</div>`;
   const s3 = S.supplies.map((sp, i) => `<div class="card"><div class="row">${inp(`supplies.${i}.material`, sp.material, 'المادة (مثال: مواد لياسة)')}<button class="sm" onclick="mv('supplies',${i},-1)">↑</button><button class="sm" onclick="mv('supplies',${i},1)">↓</button><button class="sm red" onclick="del('supplies',${i})">×</button></div>${inp(`supplies.${i}.supplier`, sp.supplier, 'المورد')}${thumbs(`supplies.${i}.photos`, sp.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('supplies.${i}.photos',this.files,2)"><div class="hint">حتى صورتين</div></div>`).join('') + `<button onclick="S.supplies.push({material:'',supplier:'',photos:[]});save();renderAll()">+ إضافة توريد</button>`;
   const s4 = `<datalist id="cats">${CATS.map(c => `<option value="${c}">`).join('')}</datalist>` + S.works.map((w, i) => `<div class="card"><div class="row"><b>عمل ${i + 1}</b><button class="sm" onclick="mv('works',${i},-1)">↑</button><button class="sm" onclick="mv('works',${i},1)">↓</button><button class="sm" onclick="dup(${i})">نسخ</button><button class="sm red" onclick="del('works',${i})">×</button></div>
     <label>القسم</label><input type="text" list="cats" value="${esc(w.cat)}" oninput="upd('works.${i}.cat',this.value)">
@@ -271,7 +289,8 @@ function renderEditor() {
     <label>عنوان الصفحة</label>${inp(`pages.${i}.title`, pg.title, 'مثال: ملاحظات الموقع')}
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
-  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('s2', '٢. اليد العاملة', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5);
+  ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('s2', '٢. اليد العاملة', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`);
+  refreshSaved();
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
 function renderAll() { renderEditor(); renderPreview(); }
@@ -297,6 +316,35 @@ function loadDemo() {
     { cat: 'أعمال القبو', work: 'دهانات', zone: 'BASEMENT - ZONE 2', building: 'D2', floor: 'القبو', location: '', photos: [p('p', '١'), p('l', '٢')] }
   ];
   save(); renderAll(); toast('تم تحميل مثال تجريبي');
+}
+
+/* ---------- saved reports + file import ---------- */
+async function listSaved() { return (await DB.get('saved')) || {}; }
+async function saveReport() { const a = await listSaved(); a[S.settings.date] = JSON.parse(JSON.stringify(S)); await DB.set('saved', a); await DB.set('state', S); toast('تم حفظ تقرير ' + fmtDate(S.settings.date)); refreshSaved(); }
+async function refreshSaved() {
+  const el = document.getElementById('savedList'); if (!el) return; const a = await listSaved(); const ks = Object.keys(a).sort().reverse();
+  el.innerHTML = ks.length ? ks.map(k => `<div class="card"><div class="row"><b>${esc(fmtDate(k))}</b><span>${esc(a[k].settings.project || '')}</span><button class="sm" onclick="openSaved('${k}')">فتح</button><button class="sm red" onclick="delSaved('${k}')">حذف</button></div></div>`).join('') : 'لا توجد تقارير محفوظة بعد. التقارير تتحفظ على جهازك فقط.';
+}
+async function openSaved(k) { const a = await listSaved(); if (!a[k]) return; await saveReport(); S = Object.assign(blank(), a[k]); save(); renderAll(); toast('تم فتح تقرير ' + fmtDate(k)); }
+async function delSaved(k) { if (!confirm('حذف التقرير المحفوظ؟')) return; const a = await listSaved(); delete a[k]; await DB.set('saved', a); refreshSaved(); }
+const norm = v => String(v == null ? '' : v).trim();
+function pickCol(head, keys, fallback) { const i = head.findIndex(h => keys.some(k => norm(h).toLowerCase().includes(k))); return i >= 0 ? i : fallback; }
+async function importFile(kind, f) {
+  if (!f) return; if (typeof XLSX === 'undefined') return toast('تعذر تحميل مكتبة Excel');
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }).filter(r => r.some(c => norm(c)));
+    if (rows.length < 2) return toast('الملف فاضي أو ما فيهوش صفوف');
+    const head = rows[0], data = rows.slice(1);
+    if (kind === 'mp') { const a = pickCol(head, ['مسمى', 'وظيف', 'role'], 0), b = pickCol(head, ['شركة', 'مقاول', 'company'], 1), c = pickCol(head, ['عدد', 'count'], 2);
+      S.manpower.rows = data.map(r => ({ role: norm(r[a]), company: norm(r[b]), count: norm(r[c]) })).filter(r => r.role); }
+    else { const a = pickCol(head, ['بند', 'وصف', 'item'], 0), b = pickCol(head, ['وحد', 'unit'], 1), c = pickCol(head, ['يوم', 'كمي', 'qty'], 2), d = pickCol(head, ['إجمالي', 'اجمالي', 'تراكم', 'total'], 3);
+      S.qty = data.map(r => ({ item: norm(r[a]), unit: norm(r[b]), qty: norm(r[c]), total: norm(r[d]) })).filter(r => r.item); }
+    save(); renderAll(); toast('تم استيراد ' + (kind === 'mp' ? S.manpower.rows.length : S.qty.length) + ' صف');
+  } catch (e) { toast('تعذر قراءة الملف'); }
+}
+function downloadTemplate(kind) {
+  const d = kind === 'mp' ? [['المسمى الوظيفي', 'الشركة', 'العدد'], ['عامل لياسة', 'مقاول الباطن', 10], ['دهان', 'مقاول الباطن', 5]] : [['البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], ['لياسة', 'م2', 120, 800], ['بلاط', 'م2', 60, 300]];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), 'Sheet1'); XLSX.writeFile(wb, kind === 'mp' ? 'نموذج-اليد-العاملة.xlsx' : 'نموذج-الكميات.xlsx');
 }
 
 /* ---------- init ---------- */
@@ -342,6 +390,13 @@ async function exportDOCX() {
       rows.push(new D.TableRow({ children: [cell('', { w: w[0], fill: 'B8A58C' }), cell('إجمالي اليد العاملة', { w: w[1], fill: 'B8A58C', bold: true }), cell('', { w: w[2], fill: 'B8A58C' }), cell(String(tot), { w: w[3], fill: 'B8A58C', bold: true })] }));
       ch.push(table(rows));
     }
+  }
+  if ((S.qty || []).length) {
+    ch.push(para('الكميات المنفذة', { bold: true, size: 36, brk: true }));
+    const hd = ['م', 'البند', 'الوحدة', 'كمية اليوم', 'الإجمالي'], w = [7, 43, 14, 18, 18];
+    const rows = [new D.TableRow({ tableHeader: true, children: hd.map((h, i) => cell(h, { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })];
+    S.qty.forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.item, r.unit, r.qty, r.total].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
+    ch.push(table(rows));
   }
   for (const sp of S.supplies) {
     ch.push(para('التوريدات الخاصة بالمشروع', { bold: true, size: 36, brk: true }));
