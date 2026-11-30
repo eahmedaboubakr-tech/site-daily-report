@@ -304,16 +304,16 @@ let prevT; let zoom = 100;
 function setZoom(z) { zoom = z === 0 ? 100 : Math.max(40, Math.min(250, zoom + z)); document.getElementById('zv').textContent = zoom + '%'; fitSlides(); }
 function renderPreview() {
   clearTimeout(prevT); prevT = setTimeout(() => {
-    const pv = document.getElementById('preview'); pv.innerHTML = '';
+    const pv = document.getElementById('preview'), keep = pv.scrollTop; pv.innerHTML = '';
     buildSlides().forEach((sl, i, a) => {
       const wrap = document.createElement('div'); wrap.className = 'slidewrap'; wrap.appendChild(renderSlide(sl)); pv.appendChild(wrap);
       const c = document.createElement('div'); c.className = 'cap'; c.textContent = (i + 1) + ' / ' + a.length; pv.appendChild(c);
     });
-    fitSlides();
+    fitSlides(); pv.scrollTop = keep;
   }, 200);
 }
 function fitSlides() {
-  const pv = document.getElementById('preview'), avail = Math.min(620, pv.clientWidth - 4) * zoom / 100;
+  const pv = document.getElementById('preview'), avail = Math.min(pv.clientWidth > 900 ? 760 : 620, pv.clientWidth - 14) * zoom / 100;
   const k = avail / pgW();
   let ps = document.getElementById('pgstyle'); if (!ps) { ps = document.createElement('style'); ps.id = 'pgstyle'; document.head.appendChild(ps); }
   ps.textContent = '@media print{@page{size:' + (isLand() ? '20in 15in' : '15in 20in') + ';margin:0}.slidewrap{width:' + pgW() + 'px!important;height:' + pgH() + 'px!important}}';
@@ -445,8 +445,10 @@ function renderEditor() {
     <label>عنوان الصفحة</label>${inp(`pages.${i}.title`, pg.title, 'مثال: ملاحظات الموقع')}
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}${rng(`pages.${i}.scale`, pg.scale, 40, 100, 'حجم الصور')}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
+  const edTop = ed.scrollTop;
   ed.innerHTML = sec('s1', '١. بيانات التقرير', s1) + sec('sx', '٢. العمالة والمعدات (من ملف Excel)', sX) + sec('s2', '٢-أ. الكادر الفني', s2) + sec('s3', '٣. التوريدات', s3) + sec('s4', '٤. الأعمال المنفذة', s4) + sec('s5', '٥. صفحات إضافية (حرة)', s5) + sec('sq', '٢-ب. الكميات (من ملف)', sQ).replace('<details data-id="sq"', '<details data-id="sq"') + sec('s6', '٦. التقارير المحفوظة', sS) + sec('s7', '٧. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', '٨. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
   refreshSaved();
+  ed.scrollTop = edTop;
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
 function renderAll() { renderEditor(); renderPreview(); }
@@ -715,3 +717,5 @@ async function exportDOCX_() {
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
 }
+
+;(function(){ const ed = document.getElementById('editor'); ed.addEventListener('toggle', e => { const d = e.target; if (d.tagName !== 'DETAILS') return; if (d.open) { ed.querySelectorAll(':scope > details').forEach(o => { if (o !== d && o.open) { o.open = false; openSet.delete(o.dataset.id); } }); } }, true); })();
