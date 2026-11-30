@@ -63,11 +63,12 @@ function scaleEl(e, k) { k = +k; if (!k || k === 100) return e; const f = k / 10
 function scaleFrom(s, n0, k) { for (let i = n0; i < s.els.length; i++) if (s.els[i].t === 'img') scaleEl(s.els[i], k); }
 const I = (x, y, w, h, src, o = {}) => Object.assign({ t: 'img', x, y, w, h, src, fit: 'cover' }, o);
 
+const logoMode = st => st.logoMode || (st.coverOnly ? 'cover' : st.hideCoverLogos ? 'rest' : 'all');
 function headerEls(slide) {
   const st = S.settings, logos = st.logos.filter(Boolean);
   const els = [];
-  const showHead = !(st.coverOnly && !slide.cover);
-  const hideL = !!(slide.cover && st.hideCoverLogos);
+  const lm = logoMode(st), showHead = !(lm === 'cover' && !slide.cover);
+  const hideL = lm === 'none' || !!(slide.cover && lm === 'rest');
   { const wm = wmS(); if (wm.img && wm.on) { const ww = W * wm.size / 100, wh = Math.min(Hc() * 0.8, ww * 1.2); els.push(I((W - ww) / 2, (Hc() - wh) / 2, ww, wh, wm.img, { fit: 'contain', opacity: wm.op / 100 })); } }
   const hs = hdrS(); if (showHead) els.push(R(0, 0, W, 134, { fill: hs.bar.on ? hs.bar.c : '' }));
   if (!showHead || hideL) { } else if (logos.length) {
@@ -78,8 +79,8 @@ function headerEls(slide) {
   slide.els.unshift(...els.slice(0, els.length));
 }
 function tableCell(els, x, y, w, h, text, o = {}) {
-  els.push(R(x, y, w, h, { fill: o.fill || '#fff', line: COL.line }));
-  els.push(T(x + 4, y, w - 8, h, text, Object.assign({ size: 26 }, o.text || {})));
+  els.push(Object.assign(R(x, y, w, h, { fill: o.fill || '#fff', line: COL.line }), { tc: 1 }));
+  els.push(Object.assign(T(x + 4, y, w - 8, h, text, Object.assign({ size: 26 }, o.text || {})), { tc: 1 }));
 }
 const DIMC = {};
 function dimsOf(src) { // width/height from the image header, no decoding
@@ -97,7 +98,7 @@ async function rotPhoto(path, i) {
   a[i] = src.startsWith('data:image/png') ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9); save(); renderAll();
 }
 const plOf = it => { const p = it.pl = it.pl || {}; if (p.per == null) p.per = 0; if (!p.frame) p.frame = 'auto'; if (!p.fit) p.fit = 'cover'; return p; };
-const mmU = () => W / (docSize()[0] / 1440 * 25.4);
+const mmU = () => pgW() / (docSize()[0] / 1440 * 25.4);
 const GAPMM = cfg => cfg && cfg.gap != null ? +cfg.gap : 1.5, PADMM = cfg => cfg && cfg.pad != null ? +cfg.pad : 0;
 const PER = (cfg, def) => (cfg && cfg.per) || def || 6;
 function setPl(path, k, v) { const it = path.split('.').reduce((a, x) => a[x], S); plOf(it)[k] = (k === 'per' || k === 'gap' || k === 'pad') ? +v : v; save(); renderAll(); }
@@ -112,19 +113,20 @@ const colsFor = (n, frame) => { if (n <= 1) return 1; if (frame === 'l') return 
 const frameAR = f => f === 'p' ? 3 / 4 : f === 'l' ? 4 / 3 : f === 'sq' ? 1 : 0;
 function photoGrid(s, chunk, ay, ah, cfg) {
   const ph = cfg || { frame: 'auto', fit: 'cover' }, n = chunk.length, u = mmU(), g = GAPMM(ph) * u, pad = PADMM(ph) * u;
-  const legacy = ph.frame === 'auto' && ph.fit === 'cover', autoFit = ph.fit === 'auto';
-  const aw = 1020 - 2 * pad, x0 = 30 + pad; ay += pad; ah -= 2 * pad;
+  const legacy = ph.frame === 'auto' && ph.fit === 'cover', autoFit = ph.fit === 'auto', LD = isLand(), kf = LD ? W / Hc() : 1;
+  if (LD) { ay *= kf; ah *= kf; }
+  const aw = (LD ? pgW() - 60 : 1020) - 2 * pad, x0 = 30 + pad; ay += pad; ah -= 2 * pad;
   const land = chunk.filter(c => { const d = dimsOf(c); return d.w >= d.h; }).length, fr = autoFit && ph.frame === 'auto' ? (land * 2 >= n ? 'l' : 'p') : ph.frame;
   const cols = legacy ? (n <= 2 ? n : n === 3 ? 3 : n === 4 ? 2 : 3) : colsFor(n, fr), rows = Math.ceil(n / cols), ar = autoFit ? 0 : frameAR(ph.frame);
   let cw = (aw - g * (cols - 1)) / cols, chh = (ah - g * (rows - 1)) / rows;
-  if (legacy && n === 1) cw = Math.min(aw, ah * 0.65);
-  if (legacy && n === 3) chh = Math.min(chh, 760);
+  if (legacy && n === 1) cw = Math.min(aw, ah * (LD ? 1.5 : 0.65));
+  if (legacy && n === 3) chh = Math.min(chh, 760 * kf);
   const totH = rows * chh + (rows - 1) * g, y0 = (legacy && n === 3) ? ay + (ah - totH) / 2 : ay, totW = cols * cw + (cols - 1) * g, xs = x0 + (aw - totW) / 2;
   for (let i = 0; i < n; i++) {
     const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols), off = (cols - inRow) * (cw + g) / 2;
     let w = cw, h = chh; if (ar) { w = Math.min(cw, chh * ar); h = w / ar; } else if (autoFit) { const d = dimsOf(chunk[i]), q = d.w / d.h; w = Math.min(cw, chh * q); h = w / q; }
     const x = xs + off + c * (cw + g) + (cw - w) / 2, y = y0 + r * (chh + g) + (chh - h) / 2;
-    s.els.push(I(x, y, w, h, chunk[i], { r: 14, shadow: true, fit: ph.fit === 'cover' ? 'cover' : 'contain' }));
+    s.els.push(I(x, y, w, h, chunk[i], { r: 14 * kf, shadow: true, fit: ph.fit === 'cover' ? 'cover' : 'contain', fin: LD }));
   }
 }
 const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isNaN(n) ? 0 : n; };
@@ -271,7 +273,7 @@ function gridSheet(land) {
   const kb = Math.min(availW / meta.Wn, availH / meta.Hn), us = (sh.scale || 100) / 100;
   const kx = kb * us * (sh.wItem || 100) / 100, ky = kb * us * (sh.rowH || 100) / 100, kt = Math.min(kx, ky);
   const x0 = cx - meta.Wn * kx / 2 + (sh.dx || 0), y0 = top + (sh.dy || 0);
-  L.forEach((c, ci) => { s.els.push(Object.assign(R(x0 + c.x * kx, y0 + c.y * ky, c.w * kx, c.h * ky, { fill: c.fill || '#ffffff', line: '#7d7468' }), { g: 1, ci })); if (c.t) s.els.push(Object.assign(T(x0 + c.x * kx + 1, y0 + c.y * ky, c.w * kx - 2, c.h * ky, c.t, { size: 6, bold: c.bold }), { g: 1, ci, size: Math.max(3, c.fs * kt * ((S.settings.fontScale || 100) / 100)) })); });
+  L.forEach((c, ci) => { s.els.push(Object.assign(R(x0 + c.x * kx, y0 + c.y * ky, c.w * kx, c.h * ky, { fill: c.fill || '#ffffff', line: '#7d7468' }), { g: 1, ci, tc: 1 })); if (c.t) s.els.push(Object.assign(T(x0 + c.x * kx + 1, y0 + c.y * ky, c.w * kx - 2, c.h * ky, c.t, { size: 6, bold: c.bold }), { g: 1, ci, tc: 1, size: Math.max(3, c.fs * kt * ((S.settings.fontScale || 100) / 100)) })); });
   if (!land) headerEls(s); return s;
 }
 function tablePages(t) {
@@ -314,13 +316,14 @@ function buildSlides() {
 function buildSlides0() {
   const base = buildSlidesP();
   if (!isLand()) return base;
-  const HH = Hc(), kk = W / HH, ox = (HH - W * kk) / 2;
+  const HH = Hc(), kk = W / HH, sx = HH / W, ox = 0;
   return base.map(sl => {
     const els = [{ t: 'rect', x: 0, y: 0, w: HH, h: W, fill: '#efe9df' }];
     (sl.grid ? sl.els.filter(e => !e.g) : sl.els).forEach(e => {
       const n = Object.assign({}, e);
+      if (e.fin) { els.push(n); return; }
       if (e.t === 'rect' && e.x === 0 && e.w === W) { n.x = 0; n.w = HH; n.y = e.y * kk; n.h = e.h * kk; }
-      else { n.x = ox + e.x * kk; n.y = e.y * kk; n.w = e.w * kk; n.h = e.h * kk; }
+      else { n.x = e.x * sx; n.y = e.y * kk; n.w = e.w * sx; n.h = e.h * kk; }
       if (e.t === 'text') n.size = e.size * kk;
       if (e.r) n.r = e.r * kk;
       els.push(n);
@@ -337,7 +340,7 @@ function buildSlidesP() {
     s.els.push(T(20, 160, W - 40, 90, st.title || 'التقرير اليومي', { size: 56, bold: true }));
     if (st.project) s.els.push(T(40, 260, W - 80, 130, st.project, { size: 40, bold: true }));
     s.els.push(T(40, 405, W - 80, 70, fmtDate(st.date), { size: 36, bold: true, color: '#555' }));
-    if (st.hero) { const hh = Math.max(200, Math.min(890, Hc() - 570)), he = scaleEl(I(40, 510, W - 80, hh, st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18, shadow: true }), st.heroScale); he.x += (st.heroDx || 0) / 100 * he.w; he.y += (st.heroDy || 0) / 100 * he.h; s.els.push(he); }
+    if (st.hero) { const hh = Math.max(200, Math.min(890, Hc() - 570)), he = scaleEl(isLand() ? I(40, 510 * W / Hc(), pgW() - 80, Math.max(200, pgH() - 510 * W / Hc() - 110), st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18 * W / Hc(), shadow: true, fin: true }) : I(40, 510, W - 80, hh, st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18, shadow: true }), st.heroScale); he.x += (st.heroDx || 0) / 100 * he.w; he.y += (st.heroDy || 0) / 100 * he.h; s.els.push(he); }
     headerEls(s); out.push(s); }
   // manpower
   const mp = S.manpower;
@@ -515,9 +518,44 @@ async function exportPPTX_() {
   const p = new PptxGenJS(); p.defineLayout({ name: 'RPT', width: pgW() * ipp(), height: pgH() * ipp() }); p.layout = 'RPT'; p.rtlMode = true;
   const u = v => v * ipp(), fk = ipp() * 72;
   const hx = c => { c = c.replace('#', ''); return c.length === 3 ? c.split('').map(z => z + z).join('') : c; };
+  const buildTables = els => { // cluster cell rects (flag tc) into native-table groups
+    const cells = []; els.forEach((e, i) => { if (e.t === 'rect' && e.tc) { const nx = els[i + 1]; cells.push({ i, r: e, tx: nx && nx.t === 'text' && nx.tc ? nx : null }); } });
+    const par = cells.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), tol = 2;
+    for (let a = 0; a < cells.length; a++) for (let b = a + 1; b < cells.length; b++) { const A = cells[a].r, B = cells[b].r; if (A.x < B.x + B.w + tol && B.x < A.x + A.w + tol && A.y < B.y + B.h + tol && B.y < A.y + A.h + tol) par[find(a)] = find(b); }
+    const groups = {}; cells.forEach((c, k) => { (groups[find(k)] = groups[find(k)] || []).push(c); });
+    return Object.values(groups);
+  };
+  const edgesOf = vals => { const a = vals.slice().sort((m, n) => m - n), out = []; a.forEach(v => { if (!out.length || v - out[out.length - 1] > 1.5) out.push(v); }); return out; };
+  const idxOf = (arr, v) => { let b = 0, bd = 1e9; arr.forEach((x, i) => { const d = Math.abs(x - v); if (d < bd) { bd = d; b = i; } }); return b; };
+  const addNativeTable = (s, g) => {
+    const xs = edgesOf(g.flatMap(c => [c.r.x, c.r.x + c.r.w])), ys = edgesOf(g.flatMap(c => [c.r.y, c.r.y + c.r.h]));
+    const nc = xs.length - 1, nr = ys.length - 1; if (nc < 1 || nr < 1) return false;
+    const occ = Array.from({ length: nr }, () => Array(nc).fill(null)), place = [];
+    g.forEach(c => { const c0 = idxOf(xs, c.r.x), c1 = idxOf(xs, c.r.x + c.r.w), r0 = idxOf(ys, c.r.y), r1 = idxOf(ys, c.r.y + c.r.h); if (c1 <= c0 || r1 <= r0) return; for (let rr = r0; rr < r1; rr++) for (let cc = c0; cc < c1; cc++) if (occ[rr][cc]) return; for (let rr = r0; rr < r1; rr++) for (let cc = c0; cc < c1; cc++) occ[rr][cc] = c; place.push({ c, c0, c1, r0, r1 }); });
+    const fontOf = c => c.tx ? Math.max(3, c.tx.size * 0.9 * fk) : 8;
+    const rowsOut = [], rowH = [];
+    for (let rr = 0; rr < nr; rr++) {
+      const row = []; let minH = ys[rr + 1] - ys[rr];
+      for (let cc = 0; cc < nc; cc++) {
+        const o = occ[rr][cc];
+        if (!o) { row.push({ text: '', options: { fill: { type: 'none' }, border: [{ type: 'none' }, { type: 'none' }, { type: 'none' }, { type: 'none' }] } }); continue; }
+        const pl = place.find(q => q.c === o); if (pl.r0 !== rr || pl.c0 !== cc) continue;
+        const c = o, t = c.tx, bd = { type: 'solid', color: hx(c.r.line || '#7d7468'), pt: 0.75 };
+        row.push({ text: t ? cleanTxt(t.text) : '', options: { colspan: pl.c1 - pl.c0 > 1 ? pl.c1 - pl.c0 : undefined, rowspan: pl.r1 - pl.r0 > 1 ? pl.r1 - pl.r0 : undefined, fill: c.r.fill ? { color: hx(c.r.fill) } : { type: 'none' }, color: t ? hx(t.color) : '000000', bold: !!(t && t.bold), fontFace: 'Tahoma', fontSize: fontOf(c), align: t ? t.align : 'center', valign: 'middle', rtlMode: true, margin: 0, border: [bd, bd, bd, bd] } });
+        if (pl.r1 - pl.r0 === 1) minH = Math.max(minH, fontOf(c) * 1.3 / 72 / ipp());
+      }
+      rowsOut.push(row); rowH.push(minH);
+    }
+    const toIn = v => Math.max(0.01, v * ipp());
+    s.addTable(rowsOut, { x: u(xs[0]), y: u(ys[0]), w: u(xs[nc] - xs[0]), colW: xs.slice(1).map((v, i) => toIn(v - xs[i])), rowH: rowH.map(toIn), margin: 0, autoPage: false, valign: 'middle' });
+    return true;
+  };
   for (const sl of buildSlides()) {
-    const s = p.addSlide();
-    for (const e of sl.els) {
+    const s = p.addSlide(), tbl = buildTables(sl.els), skip = new Set(), startAt = new Map();
+    tbl.forEach(g => { g.forEach(c => { skip.add(c.i); if (c.tx) skip.add(c.i + 1); }); startAt.set(Math.min(...g.map(c => c.i)), g); });
+    for (const [ei, e] of sl.els.entries()) {
+      if (startAt.has(ei)) { const g = startAt.get(ei); if (!addNativeTable(s, g)) g.forEach(c => { skip.delete(c.i); if (c.tx) skip.delete(c.i + 1); }); }
+      if (skip.has(ei)) continue;
       if (e.t === 'rect') s.addShape(e.r ? p.ShapeType.roundRect : p.ShapeType.rect, { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fill: e.fill ? { color: hx(e.fill) } : { type: 'none' }, line: e.line ? { color: hx(e.line), width: 1 } : { type: 'none' }, rectRadius: e.r ? Math.min(u(e.r), u(Math.min(e.w, e.h)) / 2) : undefined });
       else if (e.t === 'text') s.addText(cleanTxt(e.text), { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fontFace: 'Tahoma', fontSize: Math.max(3, e.size * 0.9 * fk), bold: !!e.bold, color: hx(e.color), align: e.align, valign: 'middle', rtlMode: true, margin: 0, fit: 'shrink' });
       else if (e.t === 'img') {
@@ -574,8 +612,7 @@ function renderEditor() {
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
    <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
-   <label><input type="checkbox" ${st.hideCoverLogos ? '' : 'checked'} onchange="upd('settings.hideCoverLogos',!this.checked)"> إظهار الشعارات في صفحة الغلاف (الصفحة الأولى)</label>
-   <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
+   <label>عرض الشعارات: <select onchange="S.settings.logoMode=this.value;delete S.settings.coverOnly;delete S.settings.hideCoverLogos;save();renderAll()">${[['all', 'كل الصفحات'], ['cover', 'صفحة الغلاف فقط (باقي الصفحات بدون شريط الشعارات)'], ['rest', 'كل الصفحات ما عدا الغلاف (الغلاف بدون شعارات)'], ['none', 'بدون شعارات في أي صفحة (يبقى الشريط)']].map(a => `<option value="${a[0]}" ${logoMode(st) === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></label>
    <div class="card"><b>ألوان شريط الشعارات</b>
     <div class="row"><label>خلفية الشريط</label><input type="color" value="${hdrS().bar.c}" oninput="hdrS().bar.c=this.value;hdrS().bar.on=true;save();renderPreview()"><label><input type="checkbox" ${hdrS().bar.on ? '' : 'checked'} onchange="hdrS().bar.on=!this.checked;save();renderAll()"> بدون لون (شفاف)</label></div>
     <div class="row"><label>خلفية كل شعار</label><input type="color" value="${hdrS().tile.c}" oninput="hdrS().tile.c=this.value;hdrS().tile.on=true;save();renderPreview()"><label><input type="checkbox" ${hdrS().tile.on ? '' : 'checked'} onchange="hdrS().tile.on=!this.checked;save();renderAll()"> بدون لون (شفاف)</label></div></div>
@@ -940,10 +977,11 @@ async function exportDOCX_() {
     wmr.push(new D.ImageRun({ type: 'png', data: bytes(d), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) }, floating: { horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, align: D.HorizontalPositionAlign.CENTER }, verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, align: D.VerticalPositionAlign.CENTER }, behindDocument: true, allowOverlap: true, wrap: { type: D.TextWrappingType.NONE } } }));
   } catch (e) { console.warn('wm', e); } }
   const barShade = hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined;
+  const headerEmpty = new D.Header({ children: [new D.Paragraph({ spacing: { before: 0, after: 0 }, children: wmr.slice() })] });
   const headerNoLogo = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: barShade, spacing: { before: 60, after: 300 }, children: wmr.slice() })] });
   const header = new D.Header({ children: hdrTable ? [hdrTable, new D.Paragraph({ children: wmr, spacing: { before: 0, after: 0 } })] : [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined, spacing: { before: 60, after: 60 }, children: hr.concat(wmr) })] });
   const footerW = new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, bidirectional: true, children: pnOn() ? [new D.TextRun({ rightToLeft: true, children: ['صفحة ', D.PageNumber.CURRENT, ' من ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] });
-  const doc = new D.Document({ sections: [{ properties: { titlePage: !!(st.hideCoverLogos || st.coverOnly), page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: Math.round(mgS().t * 56.7), bottom: Math.round(mgS().b * 56.7), left: Math.round(mgS().l * 56.7), right: Math.round(mgS().r * 56.7), header: 300, footer: 300 } } }, headers: { default: st.coverOnly ? headerNoLogo : header, first: st.hideCoverLogos ? headerNoLogo : header }, footers: { default: footerW, first: footerW }, children: ch }] });
+  const doc = new D.Document({ sections: [{ properties: { titlePage: logoMode(st) !== 'all', page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: Math.round(mgS().t * 56.7), bottom: Math.round(mgS().b * 56.7), left: Math.round(mgS().l * 56.7), right: Math.round(mgS().r * 56.7), header: 300, footer: 300 } } }, headers: { default: logoMode(st) === 'cover' ? headerEmpty : logoMode(st) === 'none' ? headerNoLogo : header, first: (logoMode(st) === 'rest' || logoMode(st) === 'none') ? headerNoLogo : header }, footers: { default: footerW, first: footerW }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
