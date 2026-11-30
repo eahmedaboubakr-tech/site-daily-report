@@ -399,7 +399,7 @@ const ftS = () => Object.assign({ on: false, right: '{project} | {date} | {page_
 function setFt(k, v) { S.settings.footer = Object.assign(ftS(), { [k]: v }); save(); renderAll(); }
 function slideName(sl) { const H = pgH(); const c = sl.els.filter(e => e.t === 'text' && e.text && e.y > 100 && e.y < H * 0.4 && e.size >= 14); c.sort((a, b) => b.size - a.size || a.y - b.y); return c[0] ? String(c[0].text).replace(/\s+/g, ' ').trim() : ''; }
 const ftText = (tpl, name) => String(tpl || '').replace(/\{project\}/g, S.settings.project || '').replace(/\{date\}/g, S.settings.date || '').replace(/\{title\}/g, S.settings.title || '').replace(/\{page_name\}/g, name || '').replace(/(\s*\|\s*){2,}/g, ' | ').replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
-const tocS = () => Object.assign({ on: false }, (S.settings && S.settings.toc) || {});
+const tocS = () => Object.assign({ on: true }, (S.settings && S.settings.toc) || {});
 function tocName(k) { if (GNAMES[k]) return SN(k, GNAMES[k]); const b = (S.blocks || []).find(x => 'b:' + x.id === k); return b ? (b.title || BTYPES[b.type]) : k; }
 function tocEntries(shift) { const P = window.GPAGES || {}; return grpOrder().filter(k => !isOff(k) && P[k] && P[k][1] > 0).map(k => [tocName(k), P[k][0] + shift]); }
 function tocSlide(entries) { const s = { els: [] }, W2 = pgW(), top = isLand() ? 190 : 250, avail = pgH() - top - 90, rh = Math.max(34, Math.min(74, Math.floor(avail / Math.max(1, entries.length)))), fs = Math.max(16, Math.round(rh * 0.42)); s.els.push(T(20, isLand() ? 112 : 150, W2 - 40, 80, TT('toc', 'فهرس التقرير'), { size: 46, bold: true })); entries.forEach((e, i) => { const y = top + i * rh; if (i % 2 === 0) s.els.push(R(40, y, W2 - 80, rh - 6, { fill: COL.grey, r: 10 })); s.els.push(R(W2 - 40 - 12 - 8, y + (rh - 6) / 2 - 4, 8, 8, { fill: COL.sand, r: 4 })); s.els.push(T(70, y, W2 - 190, rh - 6, e[0], { size: fs, bold: true, align: 'right' })); s.els.push(T(54, y, 110, rh - 6, String(e[1]), { size: fs, bold: true, color: '#8a7a64', align: 'left' })); }); headerEls(s); return s; }
@@ -1134,7 +1134,7 @@ async function exportDOCX_() {
   }
   GM.end = ch.length;
   { const r = reorderGroups(ch, GM); ch.length = 0; r.forEach(x => ch.push(x)); }
-  if (tocS().on) { const ord = grpOrder().filter(k => !isOff(k)), tp = [para(TT('toc', 'فهرس التقرير'), { bold: true, size: 40, brk: true })]; ord.forEach((k, i) => tp.push(para((i + 1) + '. ' + tocName(k), { size: 28, before: 120 }))); ch.splice(GM.mp, 0, ...tp); }
+  if (tocS().on) { let en = []; try { buildSlides(); en = tocEntries(0); } catch (e) { } if (!en.length) en = grpOrder().filter(k => !isOff(k)).map(k => [tocName(k), 0]); const tp = [para(TT('toc', 'فهرس التقرير'), { bold: true, size: 40, brk: true })]; en.forEach((e, i) => tp.push(para((i + 1) + '. ' + e[0], { size: 28, before: 120 }))); ch.splice(GM.mp, 0, ...tp); }
   ch.push(para(TT('end', 'نهاية التقرير اليومي'), { bold: true, size: 44, brk: true, before: 1500 }));
   ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
   // header logos
