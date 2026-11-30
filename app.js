@@ -8,14 +8,17 @@ const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const GKEYS = ['mp', 'qty', 'sup', 'works', 'pages'];
 const GNAMES = { mp: 'العمالة والمعدات والكادر', qty: 'الكميات المنفذة', sup: 'التوريدات', works: 'الأعمال المنفذة', pages: 'صفحات إضافية (حرة)' };
-const BTYPES = { chart: 'رسم بياني', table: 'جدول', photos: 'عنوان ونص وصور', divider: 'صفحة عنوان فاصلة' };
+const BTYPES = { canvas: 'صفحة حرة (مثل PowerPoint)', chart: 'رسم بياني', table: 'جدول', photos: 'عنوان ونص وصور', divider: 'صفحة عنوان فاصلة' };
 const allKeys = () => GKEYS.concat((S.blocks || []).map(b => 'b:' + b.id));
-const gName = k => { if (GNAMES[k]) return GNAMES[k]; const b = (S.blocks || []).find(x => 'b:' + x.id === k); return b ? (b.title || BTYPES[b.type]) + ' (' + BTYPES[b.type] + ')' : k; };
+const gName = k => { if (GNAMES[k]) return SN(k, GNAMES[k]); const b = (S.blocks || []).find(x => 'b:' + x.id === k); return b ? (b.title ? b.title + ' (' + BTYPES[b.type] + ')' : BTYPES[b.type]) : k; };
+const SN = (k, d) => { const t = ((S.settings.secNames || {})[k]); return t && String(t).trim() ? String(t).trim() : d; };
+function renameGrp(k) { const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); const cur = bi >= 0 ? (S.blocks[bi].title || '') : SN(k, GNAMES[k] || ''); const v = prompt('اسم القسم الجديد (اتركه فارغاً للاسم الافتراضي):', cur); if (v === null) return; if (bi >= 0) S.blocks[bi].title = v.trim(); else { S.settings.secNames = S.settings.secNames || {}; S.settings.secNames[k] = v.trim(); S.settings.titles = S.settings.titles || {}; S.settings.titles[k] = v.trim(); } save(); renderAll(); }
 const isOff = k => !!((S.settings && S.settings.off) || {})[k];
 function setInc(k, on) { S.settings.off = S.settings.off || {}; if (on) delete S.settings.off[k]; else S.settings.off[k] = true; save(); renderAll(); }
-const incBox = k => `<label style="display:block;background:#f3ede3;padding:8px;border-radius:8px;margin-bottom:8px"><input type="checkbox" ${isOff(k) ? '' : 'checked'} onchange="setInc('${k}',this.checked)"> ضمّن هذا القسم في التقرير</label>`;
+const incBox = k => `<label style="display:block;background:#f3ede3;padding:8px;border-radius:8px;margin-bottom:8px"><input type="checkbox" ${isOff(k) ? '' : 'checked'} onchange="setInc('${k}',this.checked)"> ضمّن هذا القسم في التقرير</label><button class="sm" style="margin:0 0 8px" onclick="renameGrp('${k}')">✏️ تغيير اسم القسم</button>`;
 const grpOrder = () => { const ak = allKeys(), o = ((S.settings && S.settings.order) || []).filter((k, i, a) => ak.includes(k) && a.indexOf(k) === i); ak.forEach(k => { if (!o.includes(k)) o.push(k); }); return o; };
-function reorderGroups(arr, GM) { const nat = allKeys(), part = {}; nat.forEach((k, i) => { part[k] = arr.slice(GM[k], i + 1 < nat.length ? GM[nat[i + 1]] : GM.end); }); const mid = []; grpOrder().forEach(k => { if (isOff(k)) return; (part[k] || []).forEach(x => mid.push(x)); }); return arr.slice(0, GM.mp).concat(mid, arr.slice(GM.end)); }
+function reorderGroups(arr, GM) { const nat = allKeys(), part = {}; nat.forEach((k, i) => { part[k] = arr.slice(GM[k], i + 1 < nat.length ? GM[nat[i + 1]] : GM.end); }); const mid = []; const pn = {}; grpOrder().forEach(k => { if (isOff(k)) return; const p = part[k] || []; pn[k] = [GM.mp + mid.length + 1, p.length]; p.forEach(x => mid.push(x)); }); if (arr[0] && arr[0].els) window.GPAGES = pn; return arr.slice(0, GM.mp).concat(mid, arr.slice(GM.end)); }
+function updPageNums() { const P = window.GPAGES || {}; document.querySelectorAll('[data-pn]').forEach(e => { const p = P[e.dataset.pn]; e.textContent = p && p[1] ? (p[1] > 1 ? 'ص ' + p[0] + '–' + (p[0] + p[1] - 1) : 'ص ' + p[0]) : ''; }); }
 function chartPng(b) {
   const cols = b.cols && b.cols.length ? b.cols : ['', ''], ch = b.chart || {}, ns = Math.max(1, cols.length - 1), rows = (b.rows || []).filter(r => r.some(x => String(x == null ? '' : x).trim() !== ''));
   const W2 = 1600, H2 = 900, c = document.createElement('canvas'); c.width = W2; c.height = H2; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W2, H2); g.direction = 'rtl';
@@ -36,7 +39,7 @@ function chartPng(b) {
   g.font = 'bold 30px ' + F; g.textBaseline = 'middle'; let lx = W2 - R; for (let k = 0; k < ns; k++) { const nm = String(cols[k + 1] || ''); g.textAlign = 'right'; g.fillStyle = colr[k % colr.length]; g.fillRect(lx - 34, H2 - 52, 34, 22); g.fillStyle = '#222'; g.fillText(nm, lx - 44, H2 - 41); lx -= 44 + g.measureText(nm).width + 50; }
   return c.toDataURL('image/png');
 }
-function addBlock(t) { S.blocks = S.blocks || []; const id = 'b' + Date.now().toString(36); S.blocks.push({ id, type: t, title: '', text: '', cols: t === 'chart' ? ['الفترة', 'المخطط', 'الفعلي'] : ['العمود 1', 'العمود 2', 'العمود 3'], rows: t === 'chart' ? [['1', '10', '8'], ['2', '25', '20'], ['3', '50', '38'], ['4', '75', '']] : [['', '', '']], photos: [], scale: 100, chart: { kind: 'line', cum: false } }); openSet.add('b_' + id); save(); renderAll(); }
+function addBlock(t) { S.blocks = S.blocks || []; const id = 'b' + Date.now().toString(36); S.blocks.push({ id, type: t, title: '', text: '', cols: t === 'chart' ? ['الفترة', 'المخطط', 'الفعلي'] : ['العمود 1', 'العمود 2', 'العمود 3'], rows: t === 'chart' ? [['1', '10', '8'], ['2', '25', '20'], ['3', '50', '38'], ['4', '75', '']] : [['', '', '']], photos: [], scale: 100, chart: { kind: 'line', cum: false } }); if (t === 'canvas') cvInit(S.blocks[S.blocks.length - 1]); openSet.add('b_' + id); save(); renderAll(); }
 const TEMPLATES = {
   progress: { n: 'ملخص التقدم', t: 'table', title: 'ملخص التقدم', cols: ['البند', 'المخطط %', 'الفعلي %', 'الانحراف'], rows: 5 },
   scurve: { n: 'منحنى S (مخطط / فعلي)', t: 'chart', title: 'منحنى التقدم (S-Curve)', cols: ['الأسبوع', 'المخطط', 'الفعلي'], chart: { kind: 'line', cum: true }, data: [['1', '2', '1'], ['2', '5', '4'], ['3', '9', '7'], ['4', '14', '']] },
@@ -52,18 +55,22 @@ const TEMPLATES = {
   sign: { n: 'التوقيعات والاعتماد', t: 'table', title: 'الاعتماد', cols: ['الاسم', 'الوظيفة', 'التوقيع', 'التاريخ'], rows: 3 }
 };
 function addTemplate(k) { const T = TEMPLATES[k]; if (!T) return; addBlock(T.t); const b = S.blocks[S.blocks.length - 1]; b.title = T.title; if (T.cols) b.cols = T.cols.slice(); if (T.chart) b.chart = Object.assign({}, T.chart); if (T.t === 'table' || T.t === 'chart') b.rows = T.data ? T.data.map(r => r.slice()) : Array.from({ length: T.rows || 4 }, () => T.cols.map(() => '')); if (T.text != null) b.text = T.text; save(); renderAll(); say('✔ تمت إضافة قسم "' + T.n + '". تجده في ترتيب الصفحات ويمكنك نقله وتعديله.', 'ok'); }
-function chgType(i, t) { const b = S.blocks[i]; b.type = t; b.cols = b.cols && b.cols.length ? b.cols : ['العمود 1', 'العمود 2']; b.rows = b.rows || [b.cols.map(() => '')]; b.photos = b.photos || []; b.chart = b.chart || { kind: 'line', cum: false }; save(); renderAll(); }
+function chgType(i, t) { const b = S.blocks[i]; b.type = t; b.cols = b.cols && b.cols.length ? b.cols : ['العمود 1', 'العمود 2']; b.rows = b.rows || [b.cols.map(() => '')]; b.photos = b.photos || []; b.chart = b.chart || { kind: 'line', cum: false }; if (t === 'canvas') cvInit(b); save(); renderAll(); }
 function delBlock(i) { if (!confirm('حذف هذا القسم؟ (يمكنك التراجع بزر للخلف)')) return; S.blocks.splice(i, 1); save(); renderAll(); }
 function blkCol(i, k, d) { const b = S.blocks[i]; if (d > 0) { b.cols.push('عمود ' + (b.cols.length + 1)); b.rows.forEach(r => r.push('')); } else if (b.cols.length > 1) { b.cols.splice(k, 1); b.rows.forEach(r => r.splice(k, 1)); } save(); renderAll(); }
 function blockUI(b, i) {
   const top = `<div class="row">${inp(`blocks.${i}.title`, b.title, 'العنوان')}<button class="sm red" onclick="delBlock(${i})">× حذف</button></div><label>شكل الصفحة (يمكن تغييره بدون فقد البيانات)</label><select onchange="chgType(${i},this.value)">${Object.keys(BTYPES).map(k => `<option value="${k}" ${b.type === k ? 'selected' : ''}>${BTYPES[k]}</option>`).join('')}</select>`;
   if (b.type === 'chart') { b.chart = b.chart || { kind: 'line', cum: false }; var chx = `<div class="row"><select onchange="S.blocks[${i}].chart.kind=this.value;save();renderAll()"><option value="line" ${b.chart.kind === 'line' ? 'selected' : ''}>خطي</option><option value="bar" ${b.chart.kind === 'bar' ? 'selected' : ''}>أعمدة</option></select><label style="white-space:nowrap"><input type="checkbox" ${b.chart.cum ? 'checked' : ''} onchange="S.blocks[${i}].chart.cum=this.checked;save();renderAll()"> تراكمي (منحنى S)</label></div><p class="hint">العمود الأول = التسمية (الشهر/الأسبوع)، وباقي الأعمدة = الخطوط (مثال: المخطط، الفعلي).</p>`; }
   if (b.type === 'table' || b.type === 'chart') return top + (b.type === 'chart' ? chx : '') + `<label>الأعمدة</label>` + b.cols.map((c, k) => `<div class="row">${inp(`blocks.${i}.cols.${k}`, c, 'اسم العمود')}<button class="sm red" onclick="blkCol(${i},${k},-1)">×</button></div>`).join('') + `<button class="sm" onclick="blkCol(${i},0,1)">+ عمود</button><label>الصفوف</label>` + b.rows.map((r, ri) => `<div class="card"><div class="row">${b.cols.map((c, k) => inp(`blocks.${i}.rows.${ri}.${k}`, r[k], c)).join('')}<button class="sm red" onclick="del('blocks.${i}.rows',${ri})">×</button></div></div>`).join('') + `<button onclick="S.blocks[${i}].rows.push(S.blocks[${i}].cols.map(()=>''));save();renderAll()">+ إضافة صف</button>`;
+  if (b.type === 'canvas') return top + cvUI(b);
   if (b.type === 'divider') return top + `<label>نص تحت العنوان (اختياري)</label><textarea rows="3" oninput="upd('blocks.${i}.text',this.value)">${esc(b.text)}</textarea>`;
   return top + `<label>النص (اختياري)</label><textarea rows="4" oninput="upd('blocks.${i}.text',this.value)">${esc(b.text)}</textarea><label>الصور</label>${thumbs(`blocks.${i}.photos`, b.photos)}${rng(`blocks.${i}.scale`, b.scale, 40, 100, 'حجم الصور')}${plUI(`blocks.${i}`, b)}<input type="file" accept="image/*" multiple onchange="addPhotos('blocks.${i}.photos',this.files)">`;
 }
 
-function moveGrp(i, d) { const o = grpOrder(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.settings.order = o; openSet.add('so'); save(); renderAll(); }
+function moveEdge(i, where) { const o = grpOrder(), v = o.filter(k => !isOff(k)), k = v[i]; if (!k) return; const rest = o.filter(x => x !== k); S.settings.order = where === 'start' ? [k].concat(rest) : rest.concat([k]); openSet.add('so'); save(); renderAll(); }
+function moveGrp(i, d) { const o = grpOrder(), v = o.filter(k => !isOff(k)), j = i + d; if (j < 0 || j >= v.length) return; const a = o.indexOf(v[i]), b = o.indexOf(v[j]); [o[a], o[b]] = [o[b], o[a]]; S.settings.order = o; openSet.add('so'); save(); renderAll(); }
+const dispOrder = () => { const o = grpOrder(); return o.filter(k => !isOff(k)).concat(o.filter(k => isOff(k))); };
+function delGrp(k) { const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); if (bi >= 0) delBlock(bi); }
 const qtyRows = () => (S.qty || []).filter(r => ['item', 'unit', 'qty', 'total'].some(k => String(r[k] == null ? '' : r[k]).trim() !== ''));
 const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [], blocks: [] });
 let S = blank();
@@ -137,6 +144,9 @@ function scaleEl(e, k) { k = +k; if (!k || k === 100) return e; const f = k / 10
 function scaleFrom(s, n0, k) { for (let i = n0; i < s.els.length; i++) if (s.els[i].t === 'img') scaleEl(s.els[i], k); }
 const I = (x, y, w, h, src, o = {}) => Object.assign({ t: 'img', x, y, w, h, src, fit: 'cover' }, o);
 
+const LB = d => { const t = ((S.settings.labels || {})[d]); return t && String(t).trim() ? String(t).trim() : d; };
+const LB_KEYS = ['الكادر الإداري والهندسي', 'المعدات بالموقع', 'م', 'البند', 'المقاول', 'العدد', 'مكان العمل', 'التخصص', 'المعدة / الماكينة', 'المعدة', 'الملخص', 'المجموع', 'إجمالي المعدات', 'إجمالي العمالة', 'إجمالي الكادر الإداري والهندسي', 'الإجمالي العام'];
+function setLB(k, v) { S.settings.labels = S.settings.labels || {}; S.settings.labels[k] = v; save(); renderPreview(); }
 const TT = (k, d) => { const t = (S.settings.titles || {})[k]; return t && String(t).trim() ? String(t).trim() : d; };
 const TITLE_KEYS = [['mp', 'الكادر الفني'], ['sheet', 'بيان أعداد اليد العاملة والمعدات بالموقع'], ['qty', 'الكميات المنفذة'], ['sup', 'التوريدات الخاصة بالمشروع'], ['works', 'الأعمال المنفذة بالمشروع'], ['end', 'نهاية التقرير اليومي']];
 function setTitle(k, v) { S.settings.titles = S.settings.titles || {}; S.settings.titles[k] = v; save(); renderPreview(); }
@@ -218,11 +228,11 @@ function mpTables() { // [{title, cols:[[h,w]], rows:[[...]], foot:[[...]]}]
   }
   if ((mp.staff || []).length) {
     const tot = mp.staff.reduce((a, r) => a + num(r.count), 0), lab = (mp.labor || []).reduce((a, r) => a + num(r.count), 0), eq = (mp.equip || []).reduce((a, r) => a + num(r.count), 0);
-    out.push({ title: 'الكادر الإداري والهندسي', cols: [['م', 70], ['التخصص', 700], ['العدد', 250]], rows: mp.staff.map((r, i) => [String(i + 1), r.role || '', String(r.count == null ? '' : r.count)]),
-      foot: [['', 'إجمالي الكادر الإداري والهندسي', String(tot)], ['', 'إجمالي العمالة', String(lab)], ['', 'الإجمالي العام (الكادر + العمالة)', String(tot + lab)], ['', 'عدد المعدات', String(eq)]] });
+    out.push({ title: LB('الكادر الإداري والهندسي'), cols: [[LB('م'), 70], [LB('التخصص'), 700], [LB('العدد'), 250]], rows: mp.staff.map((r, i) => [String(i + 1), r.role || '', String(r.count == null ? '' : r.count)]),
+      foot: [['', LB('إجمالي الكادر الإداري والهندسي'), String(tot)], ['', LB('إجمالي العمالة'), String(lab)], ['', 'الإجمالي العام (الكادر + العمالة)', String(tot + lab)], ['', 'عدد المعدات', String(eq)]] });
   }
   const eqs = (mp.equip || []).filter(r => num(r.count) > 0);
-  if (eqs.length) out.push({ title: 'المعدات بالموقع', cols: [['م', 70], ['المعدة / الماكينة', 700], ['العدد', 250]], rows: eqs.map((r, i) => [String(i + 1), r.name || '', String(r.count)]), foot: [['', 'إجمالي المعدات', String(eqs.reduce((a, r) => a + num(r.count), 0))]] });
+  if (eqs.length) out.push({ title: LB('المعدات بالموقع'), cols: [[LB('م'), 70], [LB('المعدة / الماكينة'), 700], [LB('العدد'), 250]], rows: eqs.map((r, i) => [String(i + 1), r.name || '', String(r.count)]), foot: [['', LB('إجمالي المعدات'), String(eqs.reduce((a, r) => a + num(r.count), 0))]] });
   return out;
 }
 
@@ -231,7 +241,7 @@ function sheetData() {
   (mp.labor || []).forEach(r => { const k = (r.contractor || '—').trim() || '—'; by[k] = (by[k] || 0) + num(r.count); });
   const staffT = (mp.staff || []).reduce((a, r) => a + num(r.count), 0), labT = (mp.labor || []).reduce((a, r) => a + num(r.count), 0);
   const eq = (mp.equip || []).filter(r => num(r.count) > 0), eqT = eq.reduce((a, r) => a + num(r.count), 0);
-  const summary = Object.keys(by).map(k => [k, String(by[k])]).concat([['إجمالي العمالة', String(labT)], ['إجمالي الكادر الإداري والهندسي', String(staffT)], ['الإجمالي العام', String(staffT + labT)], ['إجمالي المعدات', String(eqT)]]);
+  const summary = Object.keys(by).map(k => [k, String(by[k])]).concat([[LB('إجمالي العمالة'), String(labT)], [LB('إجمالي الكادر الإداري والهندسي'), String(staffT)], [LB('الإجمالي العام'), String(staffT + labT)], [LB('إجمالي المعدات'), String(eqT)]]);
   return { labor: (mp.labor || []).map((r, i) => [String(i + 1), r.item || '', r.contractor || '', r.count == null ? '' : String(r.count), r.place || '']), staff: (mp.staff || []).map(r => [r.role || '', String(r.count == null ? '' : r.count)]), equip: eq.map(r => [r.name || '', String(r.count)]), summary, staffT, eqT, nSum: Object.keys(by).length };
 }
 function onePageSheet() {
@@ -246,16 +256,16 @@ function onePageSheet() {
     let yy = y; rows.forEach((cells, ri) => { let xx = x + cols.reduce((a, c) => a + c[1], 0); cols.forEach((c, ci) => { xx -= c[1]; const t = cells[ci] == null ? '' : String(cells[ci]); const f = ri === 0 && fills.head ? fills.head : (cells.foot ? COL.sand : (ri % 2 ? COL.grey : '#fff')); const lim = c[1] / (fs * 0.5); const size = t.length > lim * 1.8 ? Math.max(7, Math.round(fs * 0.62)) : (t.length > lim ? Math.max(8, Math.round(fs * 0.8)) : fs); s.els.push(R(xx, yy, c[1], rh, { fill: f, line: COL.line })); s.els.push(T(xx + 2, yy, c[1] - 4, rh, t, { size, bold: ri === 0 || !!cells.foot, color: ri === 0 && fills.head ? '#fff' : '#222' })); }); yy += rh; }); return yy;
   };
   const vw = [226 * (sh.wItem || 100) / 100, 90 * (sh.wContr || 100) / 100, 116 * (sh.wPlace || 100) / 100], vs = vw.reduce((a, b) => a + b, 0), vk = 432 / vs;
-  const lc = [['م', 34], ['البند', Math.round(vw[0] * vk)], ['المقاول', Math.round(vw[1] * vk)], ['العدد', 44], ['مكان العمل', 432 - Math.round(vw[0] * vk) - Math.round(vw[1] * vk)]];
+  const lc = [[LB('م'), 34], [LB('البند'), Math.round(vw[0] * vk)], [LB('المقاول'), Math.round(vw[1] * vk)], [LB('العدد'), 44], [LB('مكان العمل'), 432 - Math.round(vw[0] * vk) - Math.round(vw[1] * vk)]];
   const hd = lc.map(c => c[0]);
   const A = d.labor.slice(0, half), B = d.labor.slice(half);
   mini(30 + 510 + 0, top, lc, [hd].concat(A), { head: COL.dark }); // right-hand table is first in RTL reading
   if (B.length) mini(30, top, lc, [hd].concat(B), { head: COL.dark });
   const y2 = top + (half + 1) * rh + gap;
-  const sc = [['التخصص', 330], ['العدد', 70]], ec = [['المعدة / الماكينة', 260], ['العدد', 70]], mc = [['الملخص', 220], ['العدد', 60]];
-  const srows = [sc.map(c => c[0])].concat(d.staff); const sf = ['المجموع', String(d.staffT)]; sf.foot = true; srows.push(sf);
+  const sc = [[LB('التخصص'), 330], [LB('العدد'), 70]], ec = [[LB('المعدة / الماكينة'), 260], [LB('العدد'), 70]], mc = [[LB('الملخص'), 220], [LB('العدد'), 60]];
+  const srows = [sc.map(c => c[0])].concat(d.staff); const sf = [LB('المجموع'), String(d.staffT)]; sf.foot = true; srows.push(sf);
   mini(1050 - 400, y2, sc, srows, { head: COL.dark });
-  const erows = [ec.map(c => c[0])].concat(d.equip); const ef = ['إجمالي المعدات', String(d.eqT)]; ef.foot = true; erows.push(ef);
+  const erows = [ec.map(c => c[0])].concat(d.equip); const ef = [LB('إجمالي المعدات'), String(d.eqT)]; ef.foot = true; erows.push(ef);
   if (d.equip.length) mini(1050 - 400 - gap - 330, y2, ec, erows, { head: COL.dark });
   const mrows = [mc.map(c => c[0])].concat(d.summary.map((r, i) => { const a = r.slice(); if (i >= d.nSum) a.foot = true; return a; }));
   mini(30, y2, mc, mrows, { head: COL.dark });
@@ -528,6 +538,7 @@ function buildSlidesP() {
     GM['b:' + b.id] = out.length;
     if (b.type === 'table') { const cols = b.cols && b.cols.length ? b.cols : ['']; const numW = 60, w = Math.floor((1020 - numW) / cols.length); tablePages({ title: b.title || '', cols: [['م', numW]].concat(cols.map(c => [c, w])), rows: (b.rows || []).map((r, i) => [String(i + 1)].concat(cols.map((c, k) => r[k] == null ? '' : String(r[k])))), foot: [] }).forEach(sl => out.push(sl)); }
     else if (b.type === 'chart') { const s = { els: [] }; s.els.push(T(20, 150, W - 40, 80, b.title || '', { size: 40, bold: true })); s.els.push(I(30, 260, 1020, 575, chartPng(b), { fit: 'contain' })); headerEls(s); out.push(s); }
+    else if (b.type === 'canvas') out.push(cvSlide(b));
     else if (b.type === 'divider') { const s = { els: [] }; s.els.push(R(0, 520, W, 160, { fill: COL.sand })); s.els.push(T(0, 520, W, 160, b.title || '', { size: 54, bold: true })); if ((b.text || '').trim()) s.els.push(T(40, 720, W - 80, 300, b.text, { size: 30, align: 'center', valign: 'top' })); headerEls(s); out.push(s); }
     else addPage(b);
   });
@@ -546,7 +557,7 @@ function buildSlidesP() {
 function renderEl(e) {
   const d = document.createElement('div'); d.className = 'e'; const s = d.style;
   if (e.ci != null) { d.style.cursor = 'pointer'; d.title = 'اضغط لتعديل القيمة'; d.onclick = () => editCell(e.ci); }
-  s.left = e.x + 'px'; s.top = e.y + 'px'; s.width = e.w + 'px'; s.height = e.h + 'px';
+  if (e.oid) d.dataset.oid = e.oid; s.left = e.x + 'px'; s.top = e.y + 'px'; s.width = e.w + 'px'; s.height = e.h + 'px';
   if (e.t === 'rect') { if (e.fill) s.background = e.fill; if (e.line) s.border = '1.5px solid ' + e.line; if (e.r) s.borderRadius = e.r + 'px'; s.boxSizing = 'border-box'; }
   else if (e.t === 'text') { d.classList.add('t'); s.fontSize = e.size + 'px'; s.color = e.color; s.fontWeight = e.bold ? 700 : 400; s.justifyContent = e.align === 'center' ? 'center' : (e.align === 'left' ? 'flex-start' : 'flex-end'); s.alignItems = 'center'; s.textAlign = e.align; d.textContent = e.text; if (e.align === 'right') s.justifyContent = 'flex-start'; }
   else if (e.t === 'img') { s.overflow = 'hidden'; if (e.r) s.borderRadius = e.r + 'px'; if (e.shadow) { s.boxShadow = '0 6px 16px #0005'; } if (e.opacity) s.opacity = e.opacity; const im = document.createElement('img'); im.src = e.src; im.style.cssText = 'width:100%;height:100%;object-fit:' + e.fit + ';display:block'; d.appendChild(im); }
@@ -559,10 +570,10 @@ function renderPreview() {
   clearTimeout(prevT); prevT = setTimeout(() => {
     const pv = document.getElementById('preview'), keep = pv.scrollTop; pv.innerHTML = '';
     buildSlides().forEach((sl, i, a) => {
-      const wrap = document.createElement('div'); wrap.className = 'slidewrap'; wrap.appendChild(renderSlide(sl)); pv.appendChild(wrap);
+      const wrap = document.createElement('div'); wrap.className = 'slidewrap'; const sle = renderSlide(sl); wrap.appendChild(sle); pv.appendChild(wrap); if (sl.cv) cvAttach(sle, sl);
       const c = document.createElement('div'); c.className = 'cap'; c.textContent = (i + 1) + ' / ' + a.length; pv.appendChild(c);
     });
-    fitSlides(); pv.scrollTop = keep;
+    fitSlides(); pv.scrollTop = keep; updPageNums();
   }, 200);
 }
 function fitSlides() {
@@ -699,6 +710,7 @@ function renderEditor() {
   const mg = mgS(), mgIn = (k, lb) => `<label style="display:inline-block;width:48%">${lb} (مم)<input type="number" min="0" max="80" value="${mg[k]}" oninput="mgS().${k}=Math.max(0,Math.min(80,+this.value||0));save();renderPreview()"></label>`;
   const ttBox = `<div class="card"><b>✏️ عناوين الصفحات (غيّر الاسم أو اتركه فارغاً للاسم الافتراضي)</b>${TITLE_KEYS.map(([k, d]) => `<label>${esc(d)}</label><input value="${esc((st.titles || {})[k] || '')}" placeholder="${esc(d)}" oninput="setTitle('${k}',this.value)">`).join('')}<p class="hint">عنوان كل صفحة داخل التقرير (المعاينة وPDF وPowerPoint وWord). عناوين الأعمال الفرعية والصفحات الإضافية لها خانة عنوان في قسمها.</p></div>`;
   const ftBox = `<div class="card"><b>🦶 تذييل الصفحة (اختياري)</b><label><input type="checkbox" ${ftS().on ? 'checked' : ''} onchange="setFt('on',this.checked)"> إظهار تذييل: رقم الصفحة على اليسار وبيانات التقرير على اليمين</label><label>النص على اليمين</label><input value="${esc(ftS().right)}" oninput="S.settings.footer=Object.assign(ftS(),{right:this.value});save();renderPreview()"><p class="hint">يمكنك استخدام: {project} اسم المشروع، {date} التاريخ، {title} عنوان التقرير، {page_name} اسم الصفحة الحالية. رقم الصفحة يظهر يساراً إذا كان خيار أرقام الصفحات مفعّلاً. في Word يظهر التذييل نفسه لكن بدون اسم الصفحة. الغلاف بدون تذييل.</p></div>`;
+  const lbBox = `<div class="card"><b>✏️ عناوين شيت العمالة والكادر والمعدات (العناوين والأعمدة والإجماليات)</b>${LB_KEYS.map(k => `<label>${esc(k)}</label><input value="${esc((st.labels || {})[k] || '')}" placeholder="${esc(k)}" oninput="setLB(this.dataset.k,this.value)" data-k="${esc(k)}">`).join('')}<p class="hint">اكتب الاسم الذي تريده، أو اتركه فارغاً للاسم الافتراضي. يطبق على المعاينة وPDF وPowerPoint وWord. في عرض الشيت الأصلي (Excel) عدّل الخلايا مباشرة.</p></div>`;
   const lgBox = `<div class="card" style="border:2px solid #b8a58c"><b>🏷️ الشعارات وتنسيقها والعلامة المائية</b>
    <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، ويمكنك رفع علامة مائية منفصلة أدناه)</label>${logos}
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
@@ -714,7 +726,7 @@ function renderEditor() {
   const sP = `   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
-   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${ftBox}`;
+   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${lbBox}${ftBox}`;
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
@@ -755,15 +767,17 @@ function renderEditor() {
     <label>النص (اختياري)</label><textarea rows="4" oninput="upd('pages.${i}.text',this.value)">${esc(pg.text)}</textarea>
     <label>الصور</label>${thumbs(`pages.${i}.photos`, pg.photos)}${rng(`pages.${i}.scale`, pg.scale, 40, 100, 'حجم الصور')}${plUI(`pages.${i}`, pg)}<input type="file" accept="image/*" multiple onchange="addPhotos('pages.${i}.photos',this.files)"></div>`).join('') + `<button onclick="S.pages=S.pages||[];S.pages.push({title:'',text:'',photos:[]});save();renderAll()">+ إضافة صفحة جديدة</button>`;
   const edTop = ed.scrollTop;
-  const ordr = grpOrder(); let nn = 2; const so = `<p class="hint">رتّب أقسام التقرير، والعلامة ☑ بجانب كل قسم تعني أنه يظهر في التقرير (أزلها لاستبعاده بدون حذف بياناته). الترتيب هنا هو ترتيب الصفحات في المعاينة وPDF وPowerPoint وWord، وهو نفس ترتيب الأقسام في هذه اللوحة. الغلاف أولاً ونهاية التقرير آخراً دائماً.</p>` + ordr.map((k, i) => `<div class="row"><input type="checkbox" title="ضمّن في التقرير" ${isOff(k) ? '' : 'checked'} onchange="setInc('${k}',this.checked)"><b style="flex:1;${isOff(k) ? 'opacity:.45;text-decoration:line-through' : ''}">${i + 1}. ${esc(gName(k))}</b><button class="sm" ${i ? '' : 'disabled'} onclick="moveGrp(${i},-1)">↑</button><button class="sm" ${i < ordr.length - 1 ? '' : 'disabled'} onclick="moveGrp(${i},1)">↓</button></div>`).join('') + `<hr><b>إضافة قسم مخصص</b><div class="row"><button onclick="addBlock('table')">+ جدول</button><button onclick="addBlock('chart')">+ رسم بياني</button><button onclick="addBlock('photos')">+ عنوان وصور</button><button onclick="addBlock('divider')">+ صفحة عنوان</button></div><label>قوالب جاهزة</label><select onchange="addTemplate(this.value);this.value=''"><option value="">اختر قالباً لإضافته...</option>${Object.keys(TEMPLATES).map(k => `<option value="${k}">${TEMPLATES[k].n}</option>`).join('')}</select><p class="hint">الأقسام المخصصة تظهر هنا في الترتيب، وفي المعاينة وPDF وPowerPoint وWord.</p>`;
-  const AR = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); const gsec = { mp: () => { const a = nn++; return sec('sx', AR(a) + '. العمالة والمعدات (من ملف Excel)' + (isOff('mp') ? ' — غير مضمّن' : ''), incBox('mp') + sX) + sec('s2', AR(a) + '-أ. الكادر الفني', s2); }, qty: () => sec('sq', AR(nn++) + '. الكميات المنفذة' + (isOff('qty') ? ' — غير مضمّن' : ''), incBox('qty') + sQ), sup: () => sec('s3', AR(nn++) + '. التوريدات' + (isOff('sup') ? ' — غير مضمّن' : ''), incBox('sup') + s3), works: () => sec('s4', AR(nn++) + '. الأعمال المنفذة' + (isOff('works') ? ' — غير مضمّن' : ''), incBox('works') + s4), pages: () => sec('s5', AR(nn++) + '. صفحات إضافية (حرة)' + (isOff('pages') ? ' — غير مضمّن' : ''), incBox('pages') + s5) };
-  const mid = ordr.map(k => { if (gsec[k]) return gsec[k](); const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); if (bi < 0) return ''; const b = S.blocks[bi]; return sec('b_' + b.id, AR(nn++) + '. ' + esc(b.title || BTYPES[b.type]) + ' (' + BTYPES[b.type] + ')', blockUI(b, bi)); }).join('');
+  const ordr = dispOrder(), nvis = ordr.filter(k => !isOff(k)).length; let nn = 2; const so = `<p class="hint">رتّب أقسام التقرير، والعلامة ☑ بجانب كل قسم تعني أنه يظهر في التقرير (أزلها لاستبعاده بدون حذف بياناته). الترتيب هنا هو ترتيب الصفحات في المعاينة وPDF وPowerPoint وWord، وهو نفس ترتيب الأقسام في هذه اللوحة. الغلاف أولاً ونهاية التقرير آخراً دائماً.</p>` + ordr.map((k, i) => { const off = isOff(k), isB = k.startsWith('b:'); return `<div class="row"><input type="checkbox" title="ضمّن في التقرير" ${off ? '' : 'checked'} onchange="setInc('${k}',this.checked)"><b style="flex:1;${off ? 'opacity:.45;text-decoration:line-through' : ''}">${off ? '—' : (i + 1) + '.'} ${esc(gName(k))} <span data-pn="${k}" style="font-weight:400;color:#2a7de1;font-size:12px"></span></b>${off ? '' : `<button class="sm" ${i ? '' : 'disabled'} onclick="moveEdge(${i},'start')" title="إلى أول التقرير">⤒</button><button class="sm" ${i < nvis - 1 ? '' : 'disabled'} onclick="moveEdge(${i},'end')" title="إلى آخر التقرير">⤓</button><button class="sm" ${i ? '' : 'disabled'} onclick="moveGrp(${i},-1)">↑</button><button class="sm" ${i < nvis - 1 ? '' : 'disabled'} onclick="moveGrp(${i},1)">↓</button>`}<button class="sm" onclick="renameGrp('${k}')">✏️</button>${isB ? `<button class="sm red" onclick="delGrp('${k}')">×</button>` : ''}</div>`; }).join('') + `<hr><b>إضافة قسم مخصص</b><div class="row"><button onclick="addBlock('table')">+ جدول</button><button onclick="addBlock('chart')">+ رسم بياني</button><button onclick="addBlock('photos')">+ عنوان وصور</button><button onclick="addBlock('divider')">+ صفحة عنوان</button></div><label>قوالب جاهزة</label><select onchange="addTemplate(this.value);this.value=''"><option value="">اختر قالباً لإضافته...</option>${Object.keys(TEMPLATES).map(k => `<option value="${k}">${TEMPLATES[k].n}</option>`).join('')}</select><p class="hint">الأقسام المخصصة تظهر هنا في الترتيب، وفي المعاينة وPDF وPowerPoint وWord.</p>`;
+  const AR = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); const gsec = { mp: () => { const a = nn++; return sec('sx', AR(a) + '. ' + SN('mp', 'العمالة والمعدات (من ملف Excel)') + (isOff('mp') ? ' — غير مضمّن' : ''), incBox('mp') + sX) + sec('s2', AR(a) + '-أ. الكادر الفني', s2); }, qty: () => sec('sq', AR(nn++) + '. ' + SN('qty', 'الكميات المنفذة') + (isOff('qty') ? ' — غير مضمّن' : ''), incBox('qty') + sQ), sup: () => sec('s3', AR(nn++) + '. ' + SN('sup', 'التوريدات') + (isOff('sup') ? ' — غير مضمّن' : ''), incBox('sup') + s3), works: () => sec('s4', AR(nn++) + '. ' + SN('works', 'الأعمال المنفذة') + (isOff('works') ? ' — غير مضمّن' : ''), incBox('works') + s4), pages: () => sec('s5', AR(nn++) + '. ' + SN('pages', 'صفحات إضافية (حرة)') + (isOff('pages') ? ' — غير مضمّن' : ''), incBox('pages') + s5) };
+  const mid = ordr.map(k => { if (gsec[k]) return gsec[k](); const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); if (bi < 0) return ''; const b = S.blocks[bi]; return sec('b_' + b.id, AR(nn++) + '. ' + esc(b.title ? b.title + ' (' + BTYPES[b.type] + ')' : BTYPES[b.type]), blockUI(b, bi)); }).join('');
   ed.innerHTML = sec('sp', '٠. إعداد الصفحة (الورقة / الاتجاه / الهوامش)', sP) + sec('s1', '١. بيانات التقرير', s1) + sec('so', 'ترتيب صفحات التقرير', so) + mid + sec('s6', AR(nn++) + '. التقارير المحفوظة', sS) + sec('s7', AR(nn++) + '. المستخدمون والصلاحيات', `<p class="hint" style="font-size:13px;color:#444"><b>مفيش حسابات ولا تسجيل دخول في هذه النسخة.</b> التطبيق بيشتغل بالكامل على جهازك: البيانات والتقارير المحفوظة موجودة في متصفح هذا الجهاز فقط، ولا تتبعت لأي سيرفر، وأي شخص يفتح الموقع من نفس المتصفح يشوف نفس البيانات. مفيش أدوار (مدير / مهندس / مشاهد) لأنها مش هتكون آمنة بدون سيرفر.<br>للمشاركة بين أكتر من شخص: استخدم زر "نسخة احتياطية" وابعت الملف، والشخص التاني يضغط "استرجاع".<br>حسابات حقيقية وصلاحيات وتخزين مشترك محتاجة سيرفر (Firebase مجاني ممكن)، وده تطوير لاحق لو حبيت.</p>`) + sec('sc', AR(nn++) + '. قائمة المقاولين والموردين (محفوظة على جهازك)', `<div class="hint">أضف الأسماء مرة واحدة، وبعدها تختارها من القائمة المنسدلة في العمالة والتوريدات. القائمة تفضل محفوظة حتى لو بدأت تقرير جديد.</div>${CONTR.map((c, i) => `<div class="row"><input type="text" value="${esc(c)}" oninput="editC(${i},this.value)" onchange="renderAll()"><button class="sm red" onclick="delC(${i})">×</button></div>`).join('')}<div class="row"><input type="text" id="newC" placeholder="اسم مقاول / مورد جديد" onkeydown="if(event.key==='Enter')addC()"><button onclick="addC()">+ إضافة</button></div>`);
   refreshSaved();
   ed.scrollTop = edTop;
+  updPageNums(); arFiles(ed);
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
-function renderAll() { renderEditor(); renderPreview(); }
+function arFiles(root) { (root || document).querySelectorAll('input[type=file]').forEach(f => { if (f.dataset.ar || f.style.display === 'none') return; f.dataset.ar = '1'; const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'sm dark'; bt.textContent = f.multiple ? '📁 اختيار ملفات / صور' : '📁 اختيار ملف'; bt.onclick = () => f.click(); f.style.display = 'none'; f.parentNode.insertBefore(bt, f); }); }
+function renderAll() { renderEditor(); arFiles(document.getElementById('editor')); renderPreview(); }
 async function setWm(f) { if (!f) return; wmS().img = await readImg(f, 900, true); wmS().on = true; save(); renderAll(); }
 async function addLogos(fl) { for (const f of fl) S.settings.logos.push(await readImg(f, 700, true)); save(); renderAll(); }
 async function setLogo(i, f) { if (!f) return; S.settings.logos[i] = await readImg(f, 700, true); save(); renderAll(); }
@@ -1027,13 +1041,13 @@ async function exportDOCX_() {
     ch.push(para(TT('sheet', 'بيان أعداد اليد العاملة والمعدات بالموقع'), { bold: true, size: 28, brk: true, before: Math.max(0, (sh.dy || 0) * 4), after: 40 }));
     const rows = A.map((a, i) => a.concat(B[i] || pad));
     const vw = [17 * (sh.wItem || 100) / 100, 8 * (sh.wContr || 100) / 100, 12 * (sh.wPlace || 100) / 100], vk = 37 / (vw[0] + vw[1] + vw[2]);
-    const w10 = [4, vw[0] * vk, vw[1] * vk, 4, vw[2] * vk].map(x => Math.round(x * 10) / 10), hd = ['م', 'البند', 'المقاول', 'العدد', 'مكان العمل'];
+    const w10 = [4, vw[0] * vk, vw[1] * vk, 4, vw[2] * vk].map(x => Math.round(x * 10) / 10), hd = [LB('م'), LB('البند'), LB('المقاول'), LB('العدد'), LB('مكان العمل')];
     ch.push(mk(hd.concat(hd), rows, w10.concat(w10).map(x => x * 2)));
     ch.push(para('', { size: 4, before: 0, after: 0 }));
     const nb = { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } };
     const wrap = t => new D.TableCell({ borders: nb, width: { size: 33, type: D.WidthType.PERCENTAGE }, children: [t, new D.Paragraph({ spacing: { before: 0, after: 0 }, children: [] })] });
-    const parts = [wrap(mk(['التخصص', 'العدد'], d.staff, [80, 20], [['المجموع', String(d.staffT)]]))];
-    if (d.equip.length) parts.push(wrap(mk(['المعدة', 'العدد'], d.equip, [80, 20], [['إجمالي المعدات', String(d.eqT)]])));
+    const parts = [wrap(mk([LB('التخصص'), LB('العدد')], d.staff, [80, 20], [[LB('المجموع'), String(d.staffT)]]))];
+    if (d.equip.length) parts.push(wrap(mk([LB('المعدة'), LB('العدد')], d.equip, [80, 20], [[LB('إجمالي المعدات'), String(d.eqT)]])));
     parts.push(wrap(mk(['الملخص', 'العدد'], d.summary.slice(0, d.nSum), [75, 25], d.summary.slice(d.nSum))));
     ch.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: [new D.TableRow({ cantSplit: true, children: parts })] }));
   } else for (const t of mpTables()) {
@@ -1102,6 +1116,8 @@ async function exportDOCX_() {
     } else if (b.type === 'chart') {
       ch.push(para(b.title || '', { bold: true, size: 36, brk: true }));
       { const r = await pic(chartPng(b), 560, 330); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [r] })); }
+    } else if (b.type === 'canvas') {
+      { const A = CVA(), w = 560, r = await pic(await cvPng(b), w, Math.min(820, Math.round(w * A.h / A.w))); ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, pageBreakBefore: true, children: r ? [r] : [] })); }
     } else if (b.type === 'divider') {
       ch.push(para(b.title || '', { bold: true, size: 44, brk: true, before: 1500 }));
       (b.text || '').split('\n').forEach(l => ch.push(para(l, { size: 26 })));
@@ -1281,4 +1297,95 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
   for (const ef of embFiles.slice(0, 3)) { try { const bl = await ef.f.async('blob'); const cnt = () => ['staff', 'labor', 'equip'].reduce((a, k) => a + ((S.manpower[k] || []).length), 0), n0 = cnt(), fl = new File([bl], 'embedded.xlsx'); await importFile('sheet', fl); if (cnt() === n0 || (S.manpower.staff || []).length + (S.manpower.equip || []).length === 0 && cnt() === n0) await openMapper(fl, 'labor'); rep.tables.push('Excel مدمج داخل الملف (' + ef.p.split('/').pop() + ')'); } catch (e) { console.warn(e); } }
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
   say((rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err');
+}
+
+/* ---------- free canvas page (v35) ---------- */
+let CVSEL = null;
+const CVA = () => { const top = isLand() ? 112 : 150; return { x: 20, y: top, w: pgW() - 40, h: pgH() - top - 70 }; };
+const cvId = () => 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const cvBlk = bid => (S.blocks || []).find(b => b.id === bid);
+const cvObj = (bid, id) => { const b = cvBlk(bid); return b && (b.objs || []).find(o => o.id === id); };
+function cvEls(b) {
+  const A = CVA(), els = [];
+  (b.objs || []).forEach(o => {
+    const x = A.x + o.x * A.w, y = A.y + o.y * A.h, w = Math.max(10, o.w * A.w), h = Math.max(10, o.h * A.h), tag = e => { e.oid = o.id; return e; };
+    if (o.k === 'text') { if (o.fill) els.push(tag(R(x, y, w, h, { fill: o.fill, r: o.r || 0 }))); els.push(tag(T(x, y, w, h, o.text || '', { size: o.size || 32, bold: !!o.bold, color: o.color || '#222', align: o.align || 'right', valign: 'middle' }))); }
+    else if (o.k === 'rect' || o.k === 'oval') els.push(tag(R(x, y, w, h, { fill: o.fill || COL.sand, line: o.line || '', r: o.k === 'oval' ? Math.min(w, h) / 2 : (o.r || 0) })));
+    else if (o.k === 'photo') { if (o.img) els.push(tag(I(x, y, w, h, o.img, { fit: o.fit || 'cover', r: o.r || 0 }))); }
+    else if (o.k === 'table') { const rows = o.rows && o.rows.length ? o.rows : [['']], nr = rows.length, nc = Math.max(...rows.map(r => r.length)), cw = w / nc, ch = h / nr; rows.forEach((r, i) => { for (let j = 0; j < nc; j++) { const cx = x + (nc - 1 - j) * cw; els.push(tag(R(cx, y + i * ch, cw, ch, { fill: i === 0 ? COL.sand : '#fff', line: COL.line }))); els.push(tag(T(cx, y + i * ch, cw, ch, r[j] == null ? '' : String(r[j]), { size: o.size || 24, bold: i === 0, align: 'center', valign: 'middle' }))); } }); }
+  });
+  return els;
+}
+function cvSlide(b) { const s = { els: cvEls(b), cv: b.id }; headerEls(s); return s; }
+function cvLoadImg(src) { return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
+async function cvPng(b) {
+  const A = CVA(), c = document.createElement('canvas'); c.width = Math.round(A.w); c.height = Math.round(A.h); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  const F = 'Tahoma, Arial, sans-serif', rr = (x, y, w, h, r) => { g.beginPath(); if (r > 0 && g.roundRect) g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); else g.rect(x, y, w, h); };
+  const wrapT = (txt, w, size, bold) => { g.font = (bold ? 'bold ' : '') + size + 'px ' + F; const out = []; String(txt).split('\n').forEach(par => { let line = ''; par.split(' ').forEach(wd => { const t = line ? line + ' ' + wd : wd; if (g.measureText(t).width > w && line) { out.push(line); line = wd; } else line = t; }); out.push(line); }); return out; };
+  const txtIn = (txt, x, y, w, h, size, bold, color, align) => { const lines = wrapT(txt, w - 12, size, bold), lh = size * 1.3, y0 = y + h / 2 - lines.length * lh / 2 + lh / 2; g.fillStyle = color; g.textBaseline = 'middle'; g.direction = 'rtl'; g.textAlign = align === 'center' ? 'center' : align === 'left' ? 'left' : 'right'; const px = align === 'center' ? x + w / 2 : align === 'left' ? x + 6 : x + w - 6; lines.forEach((l, i) => g.fillText(l, px, y0 + i * lh)); };
+  for (const o of (b.objs || [])) {
+    const x = o.x * A.w, y = o.y * A.h, w = o.w * A.w, h = o.h * A.h;
+    if (o.k === 'text') { if (o.fill) { g.fillStyle = o.fill; rr(x, y, w, h, o.r || 0); g.fill(); } txtIn(o.text || '', x, y, w, h, o.size || 32, !!o.bold, o.color || '#222', o.align || 'right'); }
+    else if (o.k === 'rect' || o.k === 'oval') { g.fillStyle = o.fill || COL.sand; rr(x, y, w, h, o.k === 'oval' ? Math.min(w, h) / 2 : (o.r || 0)); g.fill(); if (o.line) { g.strokeStyle = o.line; g.lineWidth = 2; g.stroke(); } }
+    else if (o.k === 'photo' && o.img) { const im = await cvLoadImg(o.img); if (im) { g.save(); rr(x, y, w, h, o.r || 0); g.clip(); const k = (o.fit === 'contain' ? Math.min : Math.max)(w / im.width, h / im.height), dw = im.width * k, dh = im.height * k; g.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore(); } }
+    else if (o.k === 'table') { const rows = o.rows && o.rows.length ? o.rows : [['']], nr = rows.length, nc = Math.max(...rows.map(r => r.length)), cw = w / nc, ch = h / nr; rows.forEach((r, i) => { for (let j = 0; j < nc; j++) { const cx = x + (nc - 1 - j) * cw, cy = y + i * ch; g.fillStyle = i === 0 ? COL.sand : '#fff'; g.fillRect(cx, cy, cw, ch); g.strokeStyle = COL.line; g.lineWidth = 1.5; g.strokeRect(cx, cy, cw, ch); txtIn(r[j] == null ? '' : String(r[j]), cx, cy, cw, ch, o.size || 24, i === 0, '#222', 'center'); } }); }
+  }
+  return c.toDataURL('image/png');
+}
+function cvNew(k, n) {
+  const d = n * 0.03, base = { id: cvId(), k, x: 0.1 + d, y: 0.12 + d, w: 0.6, h: 0.12 };
+  if (k === 'text') return Object.assign(base, { text: 'نص جديد', size: 36, bold: false, color: '#222222', align: 'right', fill: '' });
+  if (k === 'rect' || k === 'oval') return Object.assign(base, { w: 0.3, h: k === 'oval' ? 0.16 : 0.12, fill: COL.sand, line: '' });
+  if (k === 'table') return Object.assign(base, { w: 0.7, h: 0.2, size: 26, rows: [['العمود 1', 'العمود 2', 'العمود 3'], ['', '', ''], ['', '', '']] });
+  return Object.assign(base, { w: 0.6, h: 0.35, img: '', fit: 'cover', r: 14 });
+}
+function cvTitle(b) { return Object.assign(cvNew('text', 0), { x: 0.02, y: 0, w: 0.96, h: 0.07, size: 44, bold: true, align: 'center', text: b.title || 'عنوان الصفحة' }); }
+function cvInit(b) { if (b.objs && b.objs.length) return; b.objs = [cvTitle(b)]; if ((b.text || '').trim()) { const t = cvNew('text', 0); Object.assign(t, { x: 0.04, y: 0.09, w: 0.92, h: 0.12, size: 28, text: b.text }); b.objs.push(t); } (b.photos || []).slice(0, 6).forEach((p, i) => { const o = cvNew('photo', 0); Object.assign(o, { img: p, x: 0.03 + (i % 2) * 0.49, y: 0.23 + Math.floor(i / 2) * 0.25, w: 0.46, h: 0.23 }); b.objs.push(o); }); }
+function cvAdd(bid, k) { const b = cvBlk(bid); b.objs = b.objs || []; const o = cvNew(k, b.objs.length % 8); b.objs.push(o); CVSEL = { b: bid, id: o.id }; save(); renderAll(); }
+async function cvPhotos(bid, files) { const b = cvBlk(bid); b.objs = b.objs || []; for (const f of files) { const o = cvNew('photo', b.objs.length % 8); o.img = await readImg(f, 1400, false); b.objs.push(o); CVSEL = { b: bid, id: o.id }; } save(); renderAll(); }
+async function cvSetPhoto(bid, id, f) { const o = cvObj(bid, id); if (!o || !f) return; o.img = await readImg(f, 1400, false); save(); renderAll(); }
+function cvSel(bid, id) { CVSEL = { b: bid, id }; renderAll(); }
+function cvSet(bid, id, key, v) { const o = cvObj(bid, id); if (!o) return; o[key] = v; save(); renderPreview(); }
+function cvDel(bid, id) { const b = cvBlk(bid); if (!b) return; b.objs = b.objs.filter(o => o.id !== id); if (CVSEL && CVSEL.id === id) CVSEL = null; save(); renderAll(); }
+function cvDup(bid, id) { const b = cvBlk(bid), o = cvObj(bid, id); if (!o) return; const c = JSON.parse(JSON.stringify(o)); c.id = cvId(); c.x += 0.03; c.y += 0.03; b.objs.splice(b.objs.indexOf(o) + 1, 0, c); CVSEL = { b: bid, id: c.id }; save(); renderAll(); }
+function cvZ(bid, id, d) { const b = cvBlk(bid), a = b.objs, i = a.findIndex(o => o.id === id), j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); renderAll(); }
+function cvTbl(bid, id, op, r, c, v) { const o = cvObj(bid, id); if (!o) return; if (op === 'cell') o.rows[r][c] = v; else if (op === 'addr') o.rows.push(o.rows[0].map(() => '')); else if (op === 'delr') { if (o.rows.length > 1) o.rows.pop(); } else if (op === 'addc') o.rows.forEach(x => x.push('')); else if (op === 'delc') { if (o.rows[0].length > 1) o.rows.forEach(x => x.pop()); } save(); if (op === 'cell') renderPreview(); else renderAll(); }
+function cvUI(b) {
+  b.objs = b.objs || []; const sel = CVSEL && CVSEL.b === b.id ? b.objs.find(o => o.id === CVSEL.id) : null, bid = b.id;
+  const KN = { text: 'نص', rect: 'مستطيل', oval: 'دائرة', photo: 'صورة', table: 'جدول' };
+  const add = `<p class="hint">اضغط على أي عنصر في المعاينة لتحديده، ثم اسحبه لتحريكه أو اسحب المربع الأزرق في زاويته لتغيير حجمه. اضغط مرتين على النص لكتابته مباشرة في الصفحة.</p><div class="row" style="flex-wrap:wrap"><button class="sm" onclick="cvAdd('${bid}','text')">+ نص</button><button class="sm" onclick="cvAdd('${bid}','rect')">+ مستطيل</button><button class="sm" onclick="cvAdd('${bid}','oval')">+ دائرة</button><button class="sm" onclick="cvAdd('${bid}','table')">+ جدول</button><button class="sm" onclick="document.getElementById('cvf_${bid}').click()">+ صورة</button><input id="cvf_${bid}" type="file" accept="image/*" multiple style="display:none" onchange="cvPhotos('${bid}',this.files);this.value=''"></div>`;
+  const list = b.objs.map(o => `<div class="row"><button class="sm" style="flex:1;text-align:right;${sel && sel.id === o.id ? 'background:#2a7de1;color:#fff' : ''}" onclick="cvSel('${bid}','${o.id}')">${KN[o.k]}${o.k === 'text' ? ': ' + esc((o.text || '').slice(0, 24)) : ''}</button></div>`).join('');
+  let pr = '';
+  if (sel) {
+    const id = sel.id, num = (lb, key, mn, mx) => `<label style="display:inline-block;width:48%">${lb}<input type="number" min="${mn}" max="${mx}" value="${Math.round(sel[key] * 100)}" oninput="cvSet('${bid}','${id}','${key}',(+this.value||0)/100)"></label>`;
+    pr = `<div class="card" style="border:2px solid #2a7de1"><b>العنصر المحدد: ${KN[sel.k]}</b><div class="row" style="flex-wrap:wrap"><button class="sm" onclick="cvZ('${bid}','${id}',1)">للأمام ↑</button><button class="sm" onclick="cvZ('${bid}','${id}',-1)">للخلف ↓</button><button class="sm" onclick="cvDup('${bid}','${id}')">تكرار</button><button class="sm red" onclick="if(confirm('حذف العنصر؟'))cvDel('${bid}','${id}')">حذف</button></div>`;
+    if (sel.k === 'text') pr += `<textarea rows="3" oninput="cvSet('${bid}','${id}','text',this.value)">${esc(sel.text)}</textarea><div class="row"><label>الحجم</label><input type="number" min="8" max="200" value="${sel.size}" oninput="cvSet('${bid}','${id}','size',+this.value||32)"><label><input type="checkbox" ${sel.bold ? 'checked' : ''} onchange="cvSet('${bid}','${id}','bold',this.checked)"> غامق</label></div><div class="row"><label>اللون</label><input type="color" value="${sel.color || '#222222'}" oninput="cvSet('${bid}','${id}','color',this.value)"><label>الخلفية</label><input type="color" value="${sel.fill || '#ffffff'}" oninput="cvSet('${bid}','${id}','fill',this.value)"><button class="sm" onclick="cvSet('${bid}','${id}','fill','');renderEditor()">بدون</button></div><select onchange="cvSet('${bid}','${id}','align',this.value)">${[['right', 'يمين'], ['center', 'وسط'], ['left', 'يسار']].map(a => `<option value="${a[0]}" ${sel.align === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select>`;
+    if (sel.k === 'rect' || sel.k === 'oval') pr += `<div class="row"><label>اللون</label><input type="color" value="${sel.fill || '#b8a58c'}" oninput="cvSet('${bid}','${id}','fill',this.value)"><label>الإطار</label><input type="color" value="${sel.line || '#000000'}" oninput="cvSet('${bid}','${id}','line',this.value)"><button class="sm" onclick="cvSet('${bid}','${id}','line','');renderEditor()">بدون</button></div>`;
+    if (sel.k === 'photo') pr += `<div class="row"><button class="sm" onclick="document.getElementById('cvs_${id}').click()">تغيير الصورة</button><input id="cvs_${id}" type="file" accept="image/*" style="display:none" onchange="cvSetPhoto('${bid}','${id}',this.files[0])"><select onchange="cvSet('${bid}','${id}','fit',this.value)"><option value="cover" ${sel.fit !== 'contain' ? 'selected' : ''}>ملء الإطار (قص)</option><option value="contain" ${sel.fit === 'contain' ? 'selected' : ''}>كاملة بدون قص</option></select></div>`;
+    if (sel.k === 'table') pr += `<div class="row" style="flex-wrap:wrap"><button class="sm" onclick="cvTbl('${bid}','${id}','addr')">+ صف</button><button class="sm" onclick="cvTbl('${bid}','${id}','delr')">- صف</button><button class="sm" onclick="cvTbl('${bid}','${id}','addc')">+ عمود</button><button class="sm" onclick="cvTbl('${bid}','${id}','delc')">- عمود</button><label>الخط</label><input type="number" min="8" max="80" value="${sel.size || 24}" oninput="cvSet('${bid}','${id}','size',+this.value||24)"></div>` + sel.rows.map((r, ri) => `<div class="row">${r.map((c, ci) => `<input value="${esc(c)}" oninput="cvTbl('${bid}','${id}','cell',${ri},${ci},this.value)">`).join('')}</div>`).join('');
+    pr += `<p class="hint">الموضع والحجم (% من الصفحة)</p>${num('يمين/يسار', 'x', -50, 150)}${num('أعلى/أسفل', 'y', -50, 150)}${num('العرض', 'w', 2, 200)}${num('الارتفاع', 'h', 2, 200)}</div>`;
+  }
+  return add + list + pr;
+}
+function marginK() { const m = mgS(), pw = pgW(), ph = pgH(), px = 1 / (ipp() * 25.4); return Math.min(1, Math.min((pw - (m.l + m.r) * px) / pw, (ph - (m.t + m.b) * px) / ph)); }
+function cvAttach(slideEl, sl) {
+  const bid = sl.cv, A = CVA(), mk = marginK(); let drag = null;
+  const els = id => [...slideEl.querySelectorAll('[data-oid="' + id + '"]')];
+  const paint = () => { slideEl.querySelectorAll('.cvh').forEach(h => h.remove()); slideEl.querySelectorAll('[data-oid]').forEach(e => { e.style.outline = ''; e.style.touchAction = ''; }); if (!CVSEL || CVSEL.b !== bid) return; const o = cvObj(bid, CVSEL.id); if (!o) return; const L = els(o.id); if (!L.length) return; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; L.forEach(e => { e.style.outline = '4px dashed #2a7de1'; e.style.touchAction = 'none'; x1 = Math.min(x1, e.offsetLeft); y1 = Math.min(y1, e.offsetTop); x2 = Math.max(x2, e.offsetLeft + e.offsetWidth); y2 = Math.max(y2, e.offsetTop + e.offsetHeight); }); const h = document.createElement('div'); h.className = 'cvh'; h.dataset.handle = o.id; h.style.cssText = 'position:absolute;width:70px;height:70px;background:#2a7de1;border:5px solid #fff;border-radius:50%;z-index:99;touch-action:none;left:' + (x2 - 35) + 'px;top:' + (y2 - 35) + 'px'; slideEl.appendChild(h); };
+  const sc = () => slideEl.getBoundingClientRect().width / pgW();
+  slideEl.addEventListener('pointerdown', ev => {
+    const hd = ev.target.closest('.cvh'), t = ev.target.closest('[data-oid]'); if (ev.target.isContentEditable) return;
+    if (hd) { const o = cvObj(bid, CVSEL.id); drag = { m: 'r', x: ev.clientX, y: ev.clientY, o, w: o.w, h: o.h }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if (t) { const id = t.dataset.oid; const was = CVSEL && CVSEL.b === bid && CVSEL.id === id; CVSEL = { b: bid, id }; paint(); if (!was) { renderEditor(); return; } const o = cvObj(bid, id); drag = { m: 'm', x: ev.clientX, y: ev.clientY, o, ox: o.x, oy: o.y, L: els(id), moved: false }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if (CVSEL && CVSEL.b === bid) { CVSEL = null; paint(); renderEditor(); }
+  });
+  slideEl.addEventListener('pointermove', ev => {
+    if (!drag) return; const k = sc() * mk, dx = (ev.clientX - drag.x) / k, dy = (ev.clientY - drag.y) / k; drag.moved = true;
+    if (drag.m === 'm') { drag.o.x = drag.ox + dx / A.w; drag.o.y = drag.oy + dy / A.h; drag.L.forEach(e => { e.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
+    else { drag.o.w = Math.max(0.03, drag.w + dx / A.w); drag.o.h = Math.max(0.02, drag.h + dy / A.h); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
+  });
+  const end = () => { if (!drag) return; const d = drag; drag = null; if (d.moved) { save(); renderAll(); } };
+  slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
+  slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
+  paint();
 }
