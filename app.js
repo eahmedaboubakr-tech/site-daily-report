@@ -1250,9 +1250,11 @@ async function importOffice(file) {
       if (/المعدات/.test(title) || /المعده/.test(hdr)) { mp.equip = impBody(t).map(r => ({ name: r[1] || '', count: impNum(r[2]) })); mp.grid = null; rep.tables.push('المعدات'); continue; }
     }
     if (/نهايه التقرير|شكرا لكم/.test(allN) || /الاعمال المنفذه بالمشروع/.test(allN) && !photoPics(p).length) continue;
-    if (/اليد العامله/.test(allN)) { rep.skipped.push('صفحة ' + (i + 1) + ': جدول العمالة مدمج كصورة أو كائن (لا يمكن قراءته) استخدم استيراد Excel'); continue; }
+const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 0.04 && q.g.w < 0.97)));
+    const asPhotoPage = async (note, strict) => { const lp = strict ? photoPics(p).filter(q => q.g && q.g.w * q.g.h > 0.15) : loosePics(p); const ph = lp.length ? await readPics(lp) : []; if (!ph.length) return false; const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: (lines[0] || '').trim(), text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; if (note) rep.skipped.push('صفحة ' + (i + 1) + ': ' + note); return true; };
+    if (/اليد العامله/.test(allN)) { if (await asPhotoPage('جدول العمالة موجود في الملف كرابط لملف Excel خارجي أو كصورة، فتم استيراده كصفحة صورة. للحصول على جدول قابل للتعديل ارفع ملف Excel نفسه من زر استيراد الكميات والعمالة', true)) continue; rep.skipped.push('صفحة ' + (i + 1) + ': جدول العمالة رابط لملف Excel خارجي ولا توجد بياناته داخل الملف. ارفع ملف Excel نفسه (استيراد Excel) أو أدخله يدوياً'); continue; }
     const ph = await readPics(photoPics(p)); if (ph.length) { const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: lines[0] || '', text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; }
-    else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': لا صور ولا بيانات مفهومة');
+    else if (await asPhotoPage('')) { } else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': ' + (p.pics.length ? 'الصور داخل الصفحة صور ديكور أو بصيغة غير مدعومة (مثل EMF/WMF)، ولم يظهر نص قابل للقراءة' : 'لا صور ولا بيانات مفهومة') );
     } catch (e) { console.warn(e); rep.skipped.push('صفحة ' + (i + 1) + ': تعذرت قراءتها (' + (e && e.message || e) + ')'); }
   }
   if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
