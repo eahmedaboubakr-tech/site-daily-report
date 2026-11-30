@@ -65,12 +65,12 @@ function headerEls(slide) {
   const els = [];
   const showHead = !(st.coverOnly && !slide.cover);
   { const wm = wmS(); if (wm.img && wm.on) { const ww = W * wm.size / 100, wh = Math.min(Hc() * 0.8, ww * 1.2); els.push(I((W - ww) / 2, (Hc() - wh) / 2, ww, wh, wm.img, { fit: 'contain', opacity: wm.op / 100 })); } }
-  if (showHead) els.push(R(0, 0, W, 134, { fill: COL.dark }));
+  const hs = hdrS(); if (showHead) els.push(R(0, 0, W, 134, { fill: hs.bar.on ? hs.bar.c : '' }));
   if (!showHead) { } else if (logos.length) {
     const n = logos.length, gap = 14, sw = Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
     let x0 = (W - tot) / 2;
-    st.logos.forEach((l, i) => { if (!l) return; const x = x0 + (n - 1 - i) * (sw + gap); const k = (st.logoScale || [])[i] || 100; els.push(scaleEl(R(x, 18, sw, 98, { fill: '#ffffff', r: 14 }), k)); els.push(scaleEl(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' }), k)); });
-  } else els.push(T(20, 10, W - 40, 114, st.project || 'التقرير اليومي', { color: '#fff', size: 34, bold: true }));
+    st.logos.forEach((l, i) => { if (!l) return; const x = x0 + (n - 1 - i) * (sw + gap); const k = (st.logoScale || [])[i] || 100; els.push(scaleEl(R(x, 18, sw, 98, { fill: hs.tile.on ? hs.tile.c : '', r: 14 }), k)); els.push(scaleEl(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' }), k)); });
+  } else els.push(T(20, 10, W - 40, 114, st.project || 'التقرير اليومي', { color: (hs.bar.on ? isDark(hs.bar.c) : false) ? '#fff' : '#222', size: 34, bold: true }));
   slide.els.unshift(...els.slice(0, els.length));
 }
 function tableCell(els, x, y, w, h, text, o = {}) {
@@ -187,7 +187,7 @@ function gridLayout() { // pure geometry in sheet px
 }
 function gridSheet(land) {
   const s = { els: [], grid: true }, sh = S.settings.sheet || {}, L = gridLayout(), meta = L.pop();
-  const top = land ? 112 : 150, availH = land ? W - 112 - 16 : Hc() - 175, availW = land ? Hc() - 40 : 1020, cx = land ? Hc() / 2 : W / 2;
+  const top = land ? 112 : 150, availH = (land ? W - 112 - 16 : Hc() - 175) - (pnOn() ? 34 : 0), availW = land ? Hc() - 40 : 1020, cx = land ? Hc() / 2 : W / 2;
   const kb = Math.min(availW / meta.Wn, availH / meta.Hn), us = (sh.scale || 100) / 100;
   const kx = kb * us * (sh.wItem || 100) / 100, ky = kb * us * (sh.rowH || 100) / 100, kt = Math.min(kx, ky);
   const x0 = cx - meta.Wn * kx / 2 + (sh.dx || 0), y0 = top + (sh.dy || 0);
@@ -208,6 +208,8 @@ function tablePages(t) {
   }
   return pages;
 }
+const hdrS = () => { const b = S.settings.bar = S.settings.bar || {}, t = S.settings.tile = S.settings.tile || {}; if (b.c == null) b.c = '#2b2b2b'; if (b.on === undefined) b.on = true; if (t.c == null) t.c = '#ffffff'; if (t.on === undefined) t.on = true; return { bar: b, tile: t }; };
+const isDark = c => { c = (c || '#fff').replace('#', ''); if (c.length === 3) c = c.split('').map(z => z + z).join(''); const n = parseInt(c, 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 140; };
 const wmS = () => { const w = S.settings.wm = S.settings.wm || {}; if (w.on === undefined) w.on = true; if (w.op == null) w.op = 10; if (w.size == null) w.size = 70; return w; };
 const isLand = () => (S.settings.orient === 'l');
 const PG = { tpl: [15, 20, 'القالب الأصلي 15×20 بوصة'], a4: [8.268, 11.693, 'A4'], a3: [11.693, 16.535, 'A3'] };
@@ -215,7 +217,13 @@ const pgKey = () => PG[S.settings.page] ? S.settings.page : 'a4';
 const Hc = () => pgKey() === 'tpl' ? H : Math.round(W * PG[pgKey()][1] / PG[pgKey()][0]);
 const ipp = () => PG[pgKey()][0] / W; // inches per canvas px
 const pgW = () => isLand() ? Hc() : W, pgH = () => isLand() ? W : Hc();
+const pnOn = () => S.settings.pageNums !== false;
 function buildSlides() {
+  const out = buildSlides0(); if (!pnOn()) return out;
+  out.forEach((sl, i) => { sl.els.push(T(pgW() / 2 - 80, pgH() - 46, 160, 34, String(i + 1) + ' / ' + out.length, { size: 20, color: '#666', bold: false })); });
+  return out;
+}
+function buildSlides0() {
   const base = buildSlidesP();
   if (!isLand()) return base;
   const HH = Hc(), kk = W / HH, ox = (HH - W * kk) / 2;
@@ -469,6 +477,10 @@ function renderEditor() {
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
    <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
+   <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
+   <div class="card"><b>ألوان شريط الشعارات</b>
+    <div class="row"><label>خلفية الشريط</label><input type="color" value="${hdrS().bar.c}" oninput="hdrS().bar.c=this.value;hdrS().bar.on=true;save();renderPreview()"><label><input type="checkbox" ${hdrS().bar.on ? '' : 'checked'} onchange="hdrS().bar.on=!this.checked;save();renderAll()"> بدون لون (شفاف)</label></div>
+    <div class="row"><label>خلفية كل شعار</label><input type="color" value="${hdrS().tile.c}" oninput="hdrS().tile.c=this.value;hdrS().tile.on=true;save();renderPreview()"><label><input type="checkbox" ${hdrS().tile.on ? '' : 'checked'} onchange="hdrS().tile.on=!this.checked;save();renderAll()"> بدون لون (شفاف)</label></div></div>
    <div class="card"><b>العلامة المائية (صورة خاصة بك)</b>
     <div class="row">${wmS().img ? `<img src="${wmS().img}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm red" onclick="S.settings.wm.img='';save();renderAll()">حذف</button>` : ''}<button class="dark" onclick="document.getElementById('wmF').click()">${wmS().img ? 'تغيير الصورة' : '+ رفع صورة'}</button><input id="wmF" type="file" accept="image/*" style="display:none" onchange="setWm(this.files[0])"></div>
     <label><input type="checkbox" ${wmS().on ? 'checked' : ''} onchange="wmS().on=this.checked;save();renderAll()"> إظهار العلامة المائية</label>
@@ -803,8 +815,8 @@ async function exportDOCX_() {
     const d = cv.toDataURL('image/png');
     wmr.push(new D.ImageRun({ type: 'png', data: bytes(d), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) }, floating: { horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, align: D.HorizontalPositionAlign.CENTER }, verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, align: D.VerticalPositionAlign.CENTER }, behindDocument: true, allowOverlap: true, wrap: { type: D.TextWrappingType.NONE } } }));
   } catch (e) { console.warn('wm', e); } }
-  const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: hr.concat(wmr) })] });
-  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, children: ch }] });
+  const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, shading: hdrS().bar.on ? { type: D.ShadingType.CLEAR, fill: hdrS().bar.c.replace('#', ''), color: 'auto' } : undefined, spacing: { before: 60, after: 60 }, children: hr.concat(wmr) })] });
+  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: pnOn() ? [new D.TextRun({ children: [D.PageNumber.CURRENT, ' / ', D.PageNumber.TOTAL_PAGES], size: 18, color: '666666', font: 'Tahoma' })] : [] })] }) }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
