@@ -553,7 +553,7 @@ function buildSlidesP() {
     s.els.push(R(0, 520, W, 150, { fill: COL.sand }));
     s.els.push(T(0, 520, W, 150, TT('end', 'نهاية التقرير اليومي'), { size: 56, bold: true }));
     if (st.project) s.els.push(T(40, 720, W - 80, 90, st.project, { size: 34, bold: true, color: '#555' }));
-    s.els.push(T(40, 860, W - 80, 160, 'شكراً لكم', { size: 90, bold: true, color: '#8a7a64' }));
+    s.els.push(T(40, 860, W - 80, 160, (S.settings.thanks || 'شكراً لكم'), { size: 90, bold: true, color: '#8a7a64' }));
     headerEls(s); out.push(s); }
   return reorderGroups(out, GM);
 }
@@ -574,11 +574,18 @@ function setZoom(z) { zoom = z === 0 ? 100 : Math.max(40, Math.min(250, zoom + z
 function renderPreview() {
   clearTimeout(prevT); prevT = setTimeout(() => {
     const pv = document.getElementById('preview'), keep = pv.scrollTop; pv.innerHTML = '';
-    buildSlides().forEach((sl, i, a) => {
-      const wrap = document.createElement('div'); wrap.className = 'slidewrap'; const sle = renderSlide(sl); wrap.appendChild(sle); pv.appendChild(wrap); if (sl.cv) cvAttach(sle, sl);
-      const c = document.createElement('div'); c.className = 'cap'; c.textContent = (i + 1) + ' / ' + a.length; pv.appendChild(c);
+    const slides = buildSlides();
+    const names = slides.map((sl,i) => i === 0 ? 'الغلاف' : i === slides.length-1 ? 'الخاتمة' : tocS().on && i === 1 ? 'فهرس التقرير' : (slideName(sl) || 'صفحة إضافية'));
+    const nav = document.createElement('nav'); nav.className = 'pageNav'; nav.setAttribute('aria-label','صفحات التقرير');
+    const label = document.createElement('b'); label.textContent = 'صفحات التقرير (' + slides.length + ')'; nav.appendChild(label);
+    const list = document.createElement('div'); list.className = 'pageLinks'; nav.appendChild(list); pv.appendChild(nav);
+    slides.forEach((sl, i, a) => {
+      const wrap = document.createElement('div'); wrap.className = 'slidewrap'; wrap.id = 'reportpage_' + i; const sle = renderSlide(sl); wrap.appendChild(sle); pv.appendChild(wrap); if (sl.cv) cvAttach(sle, sl);
+      const c = document.createElement('div'); c.className = 'cap'; c.textContent = 'صفحة ' + (i + 1) + ' من ' + a.length + ' · ' + names[i]; pv.appendChild(c);
+      const btn = document.createElement('button'); btn.textContent = (i + 1) + '. ' + names[i]; btn.onclick = () => { pv.scrollTop = wrap.offsetTop - pv.offsetTop - nav.offsetHeight - 8; }; list.appendChild(btn);
     });
     fitSlides(); pv.scrollTop = keep; updPageNums();
+    pv.onscroll = () => { const wraps = [...pv.querySelectorAll('.slidewrap')], y = pv.getBoundingClientRect().top + nav.offsetHeight + 30; let at = 0; wraps.forEach((w,i) => { if (w.getBoundingClientRect().top <= y) at = i; }); list.querySelectorAll('button').forEach((b,i) => { b.classList.toggle('active',i===at); b.setAttribute('aria-current',i===at?'page':'false'); }); label.textContent = 'صفحة ' + (at+1) + ' من ' + slides.length + ' · ' + names[at]; }; pv.onscroll();
   }, 200);
 }
 function fitSlides() {
@@ -752,6 +759,7 @@ function renderEditor() {
   const logoSliders = '';
   const mg = mgS(), mgIn = (k, lb) => `<label style="display:inline-block;width:48%">${lb} (مم)<input type="number" min="0" max="80" value="${mg[k]}" oninput="mgS().${k}=Math.max(0,Math.min(80,+this.value||0));save();renderPreview()"></label>`;
   const ttBox = `<div class="card"><b>✏️ عناوين الصفحات (غيّر الاسم أو اتركه فارغاً للاسم الافتراضي)</b>${TITLE_KEYS.filter(x => x[0] !== "mp").map(([k, d]) => `<label>${esc(d)}</label><input value="${esc((st.titles || {})[k] || '')}" placeholder="${esc(d)}" oninput="setTitle('${k}',this.value)">`).join('')}<p class="hint">عنوان كل صفحة داخل التقرير (المعاينة وPDF وPowerPoint وWord). عناوين الأعمال الفرعية والصفحات الإضافية لها خانة عنوان في قسمها.</p></div>`;
+  st.titles = st.titles || {}; const endBox = `<div class="card"><b>🏁 صفحة الختام</b><label>عنوان الختام</label>${inp('settings.titles.end', (st.titles || {}).end || '', 'نهاية التقرير اليومي')}<label>عبارة الشكر</label>${inp('settings.thanks', st.thanks || '', 'شكراً لكم')}<p class="hint">اتركها فارغة للنص الافتراضي. تُقرأ تلقائياً من صفحة الختام عند الاستيراد.</p></div>`;
   const tmBox = `<div class="card"><b>💾 الإعدادات الافتراضية</b><p class="hint">يشمل: الورقة والهوامش، الشعارات والعلامة المائية، العناوين والأسماء، الترتيب والإخفاء، التذييل، الفهرس، وهيكل الأقسام الإضافية (بدون بياناتك). التقارير الجديدة تبدأ بها. الحفظ تلقائي لتقريرك الحالي، وهذا الزر لحفظ الإعدادات كقالب.</p><div class="row"><button onclick="tmplSave()">حفظ الإعدادات كافتراضية</button><button class="dark" onclick="tmplUse()">تطبيق المحفوظة</button><button class="dark" onclick="tmplExport()">تصدير ملف الإعدادات</button><button class="dark" onclick="document.getElementById('tmplF').click()">استيراد ملف إعدادات</button><button class="red" onclick="tmplReset()">إرجاع لإعدادات المصنع</button></div><input id="tmplF" type="file" accept=".json" hidden onchange="tmplImport(this.files[0]);this.value=''"></div>`;
   const ftBox = `<div class="card"><b>🦶 تذييل الصفحة (اختياري)</b><label><input type="checkbox" ${ftS().on ? 'checked' : ''} onchange="setFt('on',this.checked)"> إظهار تذييل: رقم الصفحة على اليسار وبيانات التقرير على اليمين</label><label>النص على اليمين</label><input value="${esc(ftS().right)}" oninput="S.settings.footer=Object.assign(ftS(),{right:this.value});save();renderPreview()"><p class="hint">يمكنك استخدام: {project} اسم المشروع، {date} التاريخ، {title} عنوان التقرير، {page_name} اسم الصفحة الحالية. رقم الصفحة يظهر يساراً إذا كان خيار أرقام الصفحات مفعّلاً. في Word يظهر التذييل نفسه لكن بدون اسم الصفحة. الغلاف بدون تذييل.</p></div>`;
   const lbBox = `<div class="card"><b>✏️ عناوين شيت العمالة والكادر والمعدات (العناوين والأعمدة والإجماليات)</b>${LB_KEYS.map(k => `<label>${esc(k)}</label><input value="${esc((st.labels || {})[k] || '')}" placeholder="${esc(k)}" oninput="setLB(this.dataset.k,this.value)" data-k="${esc(k)}">`).join('')}<p class="hint">اكتب الاسم الذي تريده، أو اتركه فارغاً للاسم الافتراضي. يطبق على المعاينة وPDF وPowerPoint وWord. في عرض الشيت الأصلي (Excel) عدّل الخلايا مباشرة.</p></div>`;
@@ -771,7 +779,7 @@ function renderEditor() {
   const sP = `   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
-   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${lbBox}${ftBox}${tocBox}${tmBox}`;
+   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}${ttBox}${lbBox}${ftBox}${tocBox}${endBox}${tmBox}`;
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
@@ -1176,7 +1184,7 @@ async function exportDOCX_() {
   { const r = reorderGroups(ch, GM); ch.length = 0; r.forEach(x => ch.push(x)); }
   if (tocS().on) { let en = []; try { buildSlides(); en = tocEntries(0); } catch (e) { } if (!en.length) en = grpOrder().filter(k => !isOff(k)).map(k => [tocName(k), 0]); const tp = [para(TT('toc', 'فهرس التقرير'), { bold: true, size: 40, brk: true })]; en.forEach((e, i) => tp.push(para((i + 1) + '. ' + e[0], { size: 28, before: 120 }))); ch.splice(GM.mp, 0, ...tp); }
   ch.push(para(TT('end', 'نهاية التقرير اليومي'), { bold: true, size: 44, brk: true, before: 1500 }));
-  ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
+  ch.push(para((S.settings.thanks || 'شكراً لكم'), { bold: true, size: 56, color: '8A7A64' }));
   // header logos
   const logos = st.logos.filter(Boolean), hr = [];
   const lgFill = st.logoFill !== false && logos.length > 0;
@@ -1228,7 +1236,7 @@ async function impBlobImg(z, path) {
   try { const b = await f.async('blob'); return await readImg(new File([b], 'i.' + ext, { type: mime }), 1400, ext === 'png'); } catch (e) { return null; }
 }
 const relMap = async (z, p) => { const f = z.file(p); const m = {}; if (!f) return m; const d = new DOMParser().parseFromString(await f.async('string'), 'application/xml'); [...(d.getElementsByTagName ? d.getElementsByTagName('Relationship') : [])].forEach(r => { m[r.getAttribute('Id')] = r.getAttribute('Target'); }); return m; };
-const xmlP = async (z, p) => { const f = z.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+const xmlP = async (z, p) => { const f = z.file(p); return f ? new DOMParser().parseFromString((await f.async('string')).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' '), 'application/xml') : null; };
 const ln = (el, n) => el && el.getElementsByTagName ? [...el.getElementsByTagName('*')].filter(e => e.localName === n) : [];
 const kids = (el, n) => el && el.children ? [...el.children].filter(e => e.localName === n) : [];
 function paraText(p) { let s = ''; (function w(n) { if (!n || !n.children) return; for (const c of n.children) { if (c.localName === 't') s += c.textContent; else if (c.localName === 'br' || c.localName === 'tab') s += ' '; else if (c.localName === 'fld' || c.localName === 'r' || c.localName === 'hyperlink' || c.localName === 'smartTag' || c.localName === 'ins' || c.localName === 'sdt' || c.localName === 'sdtContent' || c.localName === 'fldSimple') w(c); } })(p); return s.replace(/\s+/g, ' ').trim(); }
@@ -1324,10 +1332,10 @@ async function importOffice(file) {
     const info = impInfo(p.tables);
     if (i === 0 && !info && !/التوريدات/.test(allN)) { // cover
       const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; let di = lines.findIndex(l => impDate(l)); const date = di >= 0 ? impDate(lines[di]) : '';
-      const head = lines.filter((l, k) => k !== di); if (head[0]) { const m = head[0].match(/^(\s*التقرير\s+اليومي)\s+(\S.*)$/); if (m && head.length === 1) { st.title = m[1].trim(); st.project = m[2].trim(); } else st.title = head[0]; } if (head.length > 1) st.project = head.slice(1).join(' ').trim(); if (date) st.date = date;
+      const head = lines.filter((l, k) => k !== di); if (head[0]) { const m = head[0].match(/^(\s*التقرير\s+اليومي)\s+(\S.*)$/); if (m && head.length === 1) { st.title = m[1].trim(); st.project = m[2].trim(); } else st.title = head[0]; } if (head.length > 1) { st.project = head.slice(1).join(' ').replace(/^\s*التقرير\s+اليومي\s*/, '').trim(); } if (date) st.date = date;
       const hero = photoPics(p).sort((a, b) => (b.g ? b.g.w * b.g.h : 0) - (a.g ? a.g.w * a.g.h : 0))[0] || (!isP && p.pics[0]);
       if (hero) { const im = await impBlobImg(z, hero.path); if (im) { st.hero = im; rep.photos++; } }
-      if (isP) { const lg = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5 && !isWm(q)).slice(0, 1); const ims = []; for (const q of lg) { const im = await impBlobImg(z, q.path); if (im) ims.push(im); } if (ims.length && !st.logos.some(Boolean)) { st.logos = ims; const h = hdrS(); h.bar.on = false; h.tile.on = false; } }
+      if (isP) { const lg = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5 && !isWm(q)).slice(0, 1); const ims = []; for (const q of lg) { const im = await impBlobImg(z, q.path); if (im) ims.push(im); } if (ims.length && !st.logos.some(Boolean)) { st.logos = ims; const h = hdrS(); h.bar.on = false; h.tile.on = false; } else if (!lg.length && !st.logos.some(Boolean)) { const sm = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w <= 0.5 && !isWm(q)).sort((m, n) => n.g.x - m.g.x).slice(0, 4), ims2 = []; for (const q of sm) { const im = await impBlobImg(z, q.path); if (im) ims2.push(im); } if (ims2.length) st.logos = ims2; } }
       else if (p.hdrLogos && p.hdrLogos.length) { const ims = []; for (const q of p.hdrLogos) { const im = await impBlobImg(z, q); if (im) ims.push(im); } if (ims.length && !st.logos.some(Boolean)) st.logos = ims; }
       rep.cover = true; continue;
     }
@@ -1349,6 +1357,7 @@ async function importOffice(file) {
       if (/الكادر الاداري/.test(title) || /التخصص/.test(hdr)) { mp.staff = impBody(t).map(r => ({ role: r[1] || '', count: impNum(r[2]) })); mp.grid = null; rep.tables.push('الكادر الإداري والهندسي'); continue; }
       if (/المعدات/.test(title) || /المعده/.test(hdr)) { mp.equip = impBody(t).map(r => ({ name: r[1] || '', count: impNum(r[2]) })); mp.grid = null; rep.tables.push('المعدات'); continue; }
     }
+    if (isP && i === pages.length - 1 && /نهايه التقرير|شكرا لكم/.test(allN)) { const ls = p.shapes.slice().sort((x, y) => (x.g ? x.g.y : 0) - (y.g ? y.g.y : 0)).flatMap(q => q.ps); const e = ls.find(l => /نهاي/.test(impNorm(l))), th = ls.find(l => /شكر/.test(impNorm(l))); if (e && e.trim() !== 'نهاية التقرير اليومي') { st.titles = st.titles || {}; st.titles.end = e.trim(); } if (th && th.trim() !== 'شكراً لكم') st.thanks = th.trim(); rep.closing = true; continue; }
     if (/نهايه التقرير|شكرا لكم/.test(allN) || /الاعمال المنفذه بالمشروع/.test(allN) && !photoPics(p).length) continue;
 const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 0.04 && q.g.w < 0.97)));
     const asPhotoPage = async (note, strict) => { const lp = strict ? photoPics(p).filter(q => q.g && q.g.w * q.g.h > 0.15) : loosePics(p); const ph = lp.length ? await readPics(lp) : []; if (!ph.length) return false; const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: (lines[0] || '').trim(), text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; if (note) rep.skipped.push('صفحة ' + (i + 1) + ': ' + note); return true; };
@@ -1456,4 +1465,4 @@ function cvAttach(slideEl, sl) {
   slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
   slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
   paint();
-}
+    }
