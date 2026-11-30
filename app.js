@@ -685,17 +685,8 @@ function renderEditor() {
   const logos = st.logos.map((lg, i) => `<div class="card" style="padding:6px"><div class="row"><span>${i + 1}</span><img src="${lg}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm" onclick="mvLogo(${i},-1)">▲</button><button class="sm" onclick="mvLogo(${i},1)">▼</button><button class="sm red" onclick="rmLogo(${i})">حذف</button></div>${st.logoFill === false ? rng('settings.logoScale.' + i, (st.logoScale || [])[i], 30, 150, 'حجم الشعار') : ''}</div>`).join('') + `<div class="row"><button class="dark" onclick="document.getElementById('lgAdd').click()">+ إضافة شعار</button><input id="lgAdd" type="file" accept="image/*" multiple style="display:none" onchange="addLogos(this.files)"></div>`;
   const logoSliders = '';
   const mg = mgS(), mgIn = (k, lb) => `<label style="display:inline-block;width:48%">${lb} (مم)<input type="number" min="0" max="80" value="${mg[k]}" oninput="mgS().${k}=Math.max(0,Math.min(80,+this.value||0));save();renderPreview()"></label>`;
-  const sP = `   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
-   <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
-   <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
-   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>`;
-  const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
-   <label>عنوان التقرير</label>${inp('settings.title', st.title)}
-   <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
+  const lgBox = `<div class="card" style="border:2px solid #b8a58c"><b>🏷️ الشعارات وتنسيقها والعلامة المائية</b>
    <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، ويمكنك رفع علامة مائية منفصلة أدناه)</label>${logos}
-   ${logoSliders}
-   ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
-   <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
    <label>عرض الشعارات: <select onchange="S.settings.logoMode=this.value;delete S.settings.coverOnly;delete S.settings.hideCoverLogos;save();renderAll()">${[['all', 'كل الصفحات'], ['cover', 'صفحة الغلاف فقط (باقي الصفحات بدون شريط الشعارات)'], ['rest', 'كل الصفحات ما عدا الغلاف (الغلاف بدون شعارات)'], ['none', 'بدون شعارات في أي صفحة (يبقى الشريط)']].map(a => `<option value="${a[0]}" ${logoMode(st) === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></label>
    <div class="card"><b>ألوان شريط الشعارات</b>
@@ -705,6 +696,17 @@ function renderEditor() {
     <div class="row">${wmS().img ? `<img src="${wmS().img}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm red" onclick="S.settings.wm.img='';save();renderAll()">حذف</button>` : ''}<button class="dark" onclick="document.getElementById('wmF').click()">${wmS().img ? 'تغيير الصورة' : '+ رفع صورة'}</button><input id="wmF" type="file" accept="image/*" style="display:none" onchange="setWm(this.files[0])"></div>
     <label><input type="checkbox" ${wmS().on ? 'checked' : ''} onchange="wmS().on=this.checked;save();renderAll()"> إظهار العلامة المائية</label>
     ${rngU('settings.wm.op', wmS().op, 2, 60, 'الشفافية (الظهور)', '%')}${rngU('settings.wm.size', wmS().size, 20, 100, 'الحجم', '%')}</div>
+   </div>`;
+  const sP = `   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
+   <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
+   <label><input type="checkbox" ${pnOn() ? 'checked' : ''} onchange="upd('settings.pageNums',this.checked)"> إظهار أرقام الصفحات</label>
+   <div class="card"><b>الهوامش (مم)</b><div>${mgIn('t', 'أعلى')}${mgIn('b', 'أسفل')}${mgIn('l', 'يسار')}${mgIn('r', 'يمين')}</div><p class="hint">الهوامش تُطبق على المعاينة وPDF وPowerPoint وWord. الإعدادات كلها (الورقة، الاتجاه، الهوامش، الشعارات، الألوان، العلامة المائية) تُحفظ تلقائياً وتبقى لكل تقرير جديد.</p></div>${lgBox}`;
+  const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
+   <label>عنوان التقرير</label>${inp('settings.title', st.title)}
+   <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
+   ${logoSliders}
+   ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
+   <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
    <label>شكل صورة الغلاف: <select onchange="upd('settings.heroFit',this.value);renderAll()"><option value="cover" ${st.heroFit !== 'contain' ? 'selected' : ''}>ملء العرض والارتفاع المتاح (قص الأطراف)</option><option value="contain" ${st.heroFit === 'contain' ? 'selected' : ''}>ملاءمة (الصورة كاملة بدون قص)</option></select></label>
    ${rng('settings.heroScale', st.heroScale, 30, 100, 'حجم صورة الغلاف')}
    ${rngU('settings.heroDx', st.heroDx, -50, 50, 'إزاحة أفقية', '%')}
@@ -1226,8 +1228,8 @@ async function importOffice(file) {
       const head = lines.filter((l, k) => k !== di); if (head[0]) { const m = head[0].match(/^(\s*التقرير\s+اليومي)\s+(\S.*)$/); if (m && head.length === 1) { st.title = m[1].trim(); st.project = m[2].trim(); } else st.title = head[0]; } if (head.length > 1) st.project = head.slice(1).join(' ').trim(); if (date) st.date = date;
       const hero = photoPics(p).sort((a, b) => (b.g ? b.g.w * b.g.h : 0) - (a.g ? a.g.w * a.g.h : 0))[0] || (!isP && p.pics[0]);
       if (hero) { const im = await impBlobImg(z, hero.path); if (im) { st.hero = im; rep.photos++; } }
-      if (isP) { const lg = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5 && !isWm(q)).slice(0, 1); const ims = []; for (const q of lg) { const im = await impBlobImg(z, q.path); if (im) ims.push(im); } if (ims.length) { st.logos = ims; const h = hdrS(); h.bar.on = false; h.tile.on = false; } }
-      else if (p.hdrLogos && p.hdrLogos.length) { const ims = []; for (const q of p.hdrLogos) { const im = await impBlobImg(z, q); if (im) ims.push(im); } if (ims.length) st.logos = ims; }
+      if (isP) { const lg = p.pics.filter(q => q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5 && !isWm(q)).slice(0, 1); const ims = []; for (const q of lg) { const im = await impBlobImg(z, q.path); if (im) ims.push(im); } if (ims.length && !st.logos.some(Boolean)) { st.logos = ims; const h = hdrS(); h.bar.on = false; h.tile.on = false; } }
+      else if (p.hdrLogos && p.hdrLogos.length) { const ims = []; for (const q of p.hdrLogos) { const im = await impBlobImg(z, q); if (im) ims.push(im); } if (ims.length && !st.logos.some(Boolean)) st.logos = ims; }
       rep.cover = true; continue;
     }
     if (info) { // executed work
