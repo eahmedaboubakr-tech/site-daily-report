@@ -69,7 +69,7 @@ function headerEls(slide) {
   if (!showHead) { } else if (logos.length) {
     const n = logos.length, gap = 14, sw = Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
     let x0 = (W - tot) / 2;
-    st.logos.forEach((l, i) => { if (!l) return; const x = x0 + (n - 1 - logos.slice(0, logos.indexOf(l) + 1).length + 1) * (sw + gap); const k = (st.logoScale || [])[i] || 100; els.push(scaleEl(R(x, 18, sw, 98, { fill: '#ffffff', r: 14 }), k)); els.push(scaleEl(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' }), k)); });
+    st.logos.forEach((l, i) => { if (!l) return; const x = x0 + (n - 1 - i) * (sw + gap); const k = (st.logoScale || [])[i] || 100; els.push(scaleEl(R(x, 18, sw, 98, { fill: '#ffffff', r: 14 }), k)); els.push(scaleEl(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' }), k)); });
   } else els.push(T(20, 10, W - 40, 114, st.project || 'التقرير اليومي', { color: '#fff', size: 34, bold: true }));
   slide.els.unshift(...els.slice(0, els.length));
 }
@@ -146,6 +146,54 @@ function onePageSheet() {
   s.els.forEach((e, i) => { if (i === 0) return; e.x = W / 2 + (e.x - W / 2) * k + (sh.dx || 0); e.y = top + (e.y - top) * k + (sh.dy || 0); e.w *= k; e.h *= k; if (e.t === 'text') e.size = Math.max(4, e.size * k); });
   headerEls(s); return s;
 }
+
+/* ---------- exact Excel grid (snapshot of the imported sheet) ---------- */
+function buildGrid(ws, wb) {
+  const rg = XLSX.utils.decode_range(ws['!ref']); let r0 = 1e9, r1 = -1, c0 = 1e9, c1 = -1;
+  for (let r = rg.s.r; r <= rg.e.r; r++) for (let c = rg.s.c; c <= rg.e.c; c++) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && x.v != null && String(x.v).trim() !== '') { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); } }
+  if (r1 < 0) return null;
+  const cols = ws['!cols'] || [], rows = ws['!rows'] || [], mg = ws['!merges'] || [];
+  const colw = [], rowh = []; for (let c = c0; c <= c1; c++) colw.push(Math.max(8, (cols[c] && (cols[c].wpx || (cols[c].wch && cols[c].wch * 7))) || 64));
+  for (let r = r0; r <= r1; r++) rowh.push(Math.max(8, (rows[r] && (rows[r].hpx || (rows[r].hpt && rows[r].hpt * 4 / 3))) || 20));
+  const span = {}, covered = {};
+  mg.forEach(m => { if (m.e.r < r0 || m.s.r > r1 || m.e.c < c0 || m.s.c > c1) return; const rs = Math.min(m.e.r, r1) - Math.max(m.s.r, r0) + 1, cs = Math.min(m.e.c, c1) - Math.max(m.s.c, c0) + 1; span[m.s.r + ',' + m.s.c] = [rs, cs]; for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++) if (r !== m.s.r || c !== m.s.c) covered[r + ',' + c] = 1; });
+  const fillOf = st => { if (!st || st.patternType !== 'solid' || !st.fgColor) return ''; const f = st.fgColor; if (f.rgb && /^[0-9a-f]{6}$/i.test(f.rgb)) return '#' + f.rgb; if (f.theme === 0 || f.theme === 1) { const t = f.tint || 0, v = Math.round(255 * (f.theme === 0 ? 1 + t : t)); return '#' + [v, v, v].map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join(''); } return ''; };
+  const cells = [];
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    if (covered[r + ',' + c]) continue; const x = ws[XLSX.utils.encode_cell({ r, c })]; const sp = span[r + ',' + c] || [1, 1];
+    let t = x && x.v != null ? (x.w != null ? String(x.w) : String(x.v)) : ''; if (x && x.f && /^TODAY\(/i.test(x.f)) t = '\u0001DATE'; t = t.replace(/\s+/g, ' ').trim();
+    const fill = fillOf(x && x.s); if (!t && !fill && sp[0] === 1 && sp[1] === 1) continue;
+    cells.push({ r: r - r0, c: c - c0, rs: sp[0], cs: sp[1], t, fill });
+  }
+  const v = wb.Workbook && wb.Workbook.Views && wb.Workbook.Views[0];
+  return { nr: r1 - r0 + 1, nc: c1 - c0 + 1, colw, rowh, rtl: v ? !!v.RTL : true, cells };
+}
+const useGrid = () => !!(S.settings.onePage && S.manpower.grid && S.manpower.grid.cells && !S.settings.simple);
+function gridText(t) { if (t !== '\u0001DATE') return t; const [y, m, d] = (S.settings.date || '').split('-'); return d ? d + '/' + m + '/' + y : ''; }
+function fitFs(t, w, h, cap) { // font size in sheet px so that wrapped text fits the cell
+  if (!t) return 10; let fs = Math.max(8, cap);
+  const words = t.split(' ');
+  for (let i = 0; i < 60; i++) {
+    const cw = fs * 0.58, per = Math.max(1, Math.floor((w * 0.94) / cw)); let lines = 1, cur = 0, ok = true;
+    for (const wd of words) { if (wd.length > per) ok = false; if (cur === 0) cur = wd.length; else if (cur + 1 + wd.length <= per) cur += 1 + wd.length; else { lines++; cur = wd.length; } }
+    if (ok && lines * fs * 1.3 <= h * 0.96) return fs; fs *= 0.92; if (fs < 5) break;
+  }
+  return Math.max(4, fs);
+}
+function gridLayout() { // pure geometry in sheet px
+  const g = S.manpower.grid, cum = [0]; g.colw.forEach(w => cum.push(cum[cum.length - 1] + w)); const rc = [0]; g.rowh.forEach(h => rc.push(rc.at(-1) + h));
+  const Wn = cum.at(-1), Hn = rc.at(-1);
+  return g.cells.map(c => { const w = cum[Math.min(g.nc, c.c + c.cs)] - cum[c.c], h = rc[Math.min(g.nr, c.r + c.rs)] - rc[c.r]; const left = g.rtl ? Wn - cum[c.c] - w : cum[c.c]; const t = gridText(c.t); const big = c.fill && !/^#(f2f2f2|ffffff|fff)$/i.test(c.fill); const fs = fitFs(t, w, h, Math.min(h * 0.3, c.cs > 3 ? 110 : 60)); return { x: left, y: rc[c.r], w, h, t, fill: c.fill, bold: !!big || c.cs > 1, fs }; }).concat([{ Wn, Hn, meta: true }]);
+}
+function gridSheet(land) {
+  const s = { els: [], grid: true }, sh = S.settings.sheet || {}, L = gridLayout(), meta = L.pop();
+  const top = land ? 112 : 150, availH = land ? W - 112 - 16 : Hc() - 175, availW = land ? Hc() - 40 : 1020, cx = land ? Hc() / 2 : W / 2;
+  const kb = Math.min(availW / meta.Wn, availH / meta.Hn), us = (sh.scale || 100) / 100;
+  const kx = kb * us * (sh.wItem || 100) / 100, ky = kb * us * (sh.rowH || 100) / 100, kt = Math.min(kx, ky);
+  const x0 = cx - meta.Wn * kx / 2 + (sh.dx || 0), y0 = top + (sh.dy || 0);
+  L.forEach(c => { s.els.push(Object.assign(R(x0 + c.x * kx, y0 + c.y * ky, c.w * kx, c.h * ky, { fill: c.fill || '#ffffff', line: '#7d7468' }), { g: 1 })); if (c.t) s.els.push(Object.assign(T(x0 + c.x * kx + 1, y0 + c.y * ky, c.w * kx - 2, c.h * ky, c.t, { size: 6, bold: c.bold }), { g: 1, size: Math.max(3, c.fs * kt * ((S.settings.fontScale || 100) / 100)) })); });
+  if (!land) headerEls(s); return s;
+}
 function tablePages(t) {
   const per = 18, rh = 56, pages = [], rows = t.rows;
   const n = Math.max(1, Math.ceil((rows.length + t.foot.length) / per));
@@ -161,21 +209,26 @@ function tablePages(t) {
   return pages;
 }
 const isLand = () => (S.settings.orient === 'l');
-const pgW = () => isLand() ? H : W, pgH = () => isLand() ? W : H;
+const PG = { tpl: [15, 20, 'القالب الأصلي 15×20 بوصة'], a4: [8.268, 11.693, 'A4'], a3: [11.693, 16.535, 'A3'] };
+const pgKey = () => PG[S.settings.page] ? S.settings.page : 'a4';
+const Hc = () => pgKey() === 'tpl' ? H : Math.round(W * PG[pgKey()][1] / PG[pgKey()][0]);
+const ipp = () => PG[pgKey()][0] / W; // inches per canvas px
+const pgW = () => isLand() ? Hc() : W, pgH = () => isLand() ? W : Hc();
 function buildSlides() {
   const base = buildSlidesP();
   if (!isLand()) return base;
-  const kk = W / H, ox = (H - W * kk) / 2; // kk = 0.75
+  const HH = Hc(), kk = W / HH, ox = (HH - W * kk) / 2;
   return base.map(sl => {
-    const els = [{ t: 'rect', x: 0, y: 0, w: H, h: W, fill: '#efe9df' }];
-    sl.els.forEach(e => {
+    const els = [{ t: 'rect', x: 0, y: 0, w: HH, h: W, fill: '#efe9df' }];
+    (sl.grid ? sl.els.filter(e => !e.g) : sl.els).forEach(e => {
       const n = Object.assign({}, e);
-      if (e.t === 'rect' && e.x === 0 && e.w === W) { n.x = 0; n.w = H; n.y = e.y * kk; n.h = e.h * kk; }
+      if (e.t === 'rect' && e.x === 0 && e.w === W) { n.x = 0; n.w = HH; n.y = e.y * kk; n.h = e.h * kk; }
       else { n.x = ox + e.x * kk; n.y = e.y * kk; n.w = e.w * kk; n.h = e.h * kk; }
       if (e.t === 'text') n.size = e.size * kk;
       if (e.r) n.r = e.r * kk;
       els.push(n);
     });
+    if (sl.grid) gridSheet(true).els.forEach(e => els.push(e));
     return Object.assign({}, sl, { els });
   });
 }
@@ -191,7 +244,7 @@ function buildSlidesP() {
     headerEls(s); out.push(s); }
   // manpower
   const mp = S.manpower;
-  if (st.onePage && ((mp.labor || []).length || (mp.staff || []).length)) out.push(onePageSheet());
+  if (st.onePage && ((mp.labor || []).length || (mp.staff || []).length)) out.push(useGrid() ? gridSheet() : onePageSheet());
   else mpTables().forEach(t => tablePages(t).forEach(sl => out.push(sl)));
   if (mp.rows.length) {
     const rowsPer = 17, pages = Math.max(1, Math.ceil(mp.rows.length / rowsPer));
@@ -316,7 +369,8 @@ function fitSlides() {
   const pv = document.getElementById('preview'), avail = Math.min(pv.clientWidth > 900 ? 760 : 620, pv.clientWidth - 14) * zoom / 100;
   const k = avail / pgW();
   let ps = document.getElementById('pgstyle'); if (!ps) { ps = document.createElement('style'); ps.id = 'pgstyle'; document.head.appendChild(ps); }
-  ps.textContent = '@media print{@page{size:' + (isLand() ? '20in 15in' : '15in 20in') + ';margin:0}.slidewrap{width:' + pgW() + 'px!important;height:' + pgH() + 'px!important}}';
+  const pin = PG[pgKey()], psz = isLand() ? pin[1] + 'in ' + pin[0] + 'in' : pin[0] + 'in ' + pin[1] + 'in';
+  ps.textContent = '.slide{width:' + pgW() + 'px!important;height:' + pgH() + 'px!important}@media print{@page{size:' + psz + ';margin:0}html{zoom:' + (pin[0] * 96 / W).toFixed(5) + '!important}.slidewrap{width:' + pgW() + 'px!important;height:' + Math.min(pgH(), ((isLand() ? pin[0] : pin[1]) * 96 - 8) / (pin[0] * 96 / W)).toFixed(1) + 'px!important}}';
   pv.querySelectorAll('.slidewrap').forEach(w => { w.style.width = (pgW() * k) + 'px'; w.style.height = (pgH() * k) + 'px'; w.firstChild.style.transform = 'scale(' + k + ')'; });
 }
 window.addEventListener('resize', fitSlides);
@@ -356,15 +410,16 @@ async function exportPPTX() {
   if (!(await ensureLib('PptxGenJS'))) return toast('تعذر تحميل مكتبة PowerPoint، تأكد من الإنترنت وحاول مرة أخرى');
   try { await exportPPTX_(); } catch (e) { console.error(e); toast('خطأ أثناء تصدير PowerPoint: ' + (e && e.message || e)); }
 }
+const docSize = () => { const p = PG[pgKey()], a = Math.round(p[0] * 1440), b = Math.round(p[1] * 1440); return isLand() ? [b, a] : [a, b]; };
 async function exportPPTX_() {
-  const p = new PptxGenJS(); p.defineLayout({ name: 'RPT', width: pgW() / 72, height: pgH() / 72 }); p.layout = 'RPT'; p.rtlMode = true;
-  const u = v => v / 72;
+  const p = new PptxGenJS(); p.defineLayout({ name: 'RPT', width: pgW() * ipp(), height: pgH() * ipp() }); p.layout = 'RPT'; p.rtlMode = true;
+  const u = v => v * ipp(), fk = ipp() * 72;
   const hx = c => { c = c.replace('#', ''); return c.length === 3 ? c.split('').map(z => z + z).join('') : c; };
   for (const sl of buildSlides()) {
     const s = p.addSlide();
     for (const e of sl.els) {
       if (e.t === 'rect') s.addShape(e.r ? p.ShapeType.roundRect : p.ShapeType.rect, { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fill: e.fill ? { color: hx(e.fill) } : { type: 'none' }, line: e.line ? { color: hx(e.line), width: 1 } : { type: 'none' }, rectRadius: e.r ? Math.min(u(e.r), u(Math.min(e.w, e.h)) / 2) : undefined });
-      else if (e.t === 'text') s.addText(cleanTxt(e.text), { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fontFace: 'Tahoma', fontSize: e.size * 0.9, bold: !!e.bold, color: hx(e.color), align: e.align, valign: 'middle', rtlMode: true, margin: 0, fit: 'shrink' });
+      else if (e.t === 'text') s.addText(cleanTxt(e.text), { x: u(e.x), y: u(e.y), w: u(e.w), h: u(e.h), fontFace: 'Tahoma', fontSize: Math.max(3, e.size * 0.9 * fk), bold: !!e.bold, color: hx(e.color), align: e.align, valign: 'middle', rtlMode: true, margin: 0, fit: 'shrink' });
       else if (e.t === 'img') {
         let data, x = e.x, y = e.y, w = e.w, h = e.h;
         if (e.fit === 'contain') { const f = await fitContain(e.src, e.x, e.y, e.w, e.h); x = f.x; y = f.y; w = f.w; h = f.h; data = e.src; }
@@ -403,12 +458,12 @@ function thumbs(path, arr) { return `<div class="thumbs">${arr.map((p, i) => `<d
 function renderEditor() {
   const st = S.settings, ed = document.getElementById('editor');
   const sec = (id, title, body) => `<details data-id="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="sec">${body}</div></details>`;
-  const logos = [0, 1, 2, 3].map(i => `<div class="row"><span>شعار ${i + 1}</span>${st.logos[i] ? `<img src="${st.logos[i]}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm red" onclick="rmLogo(${i})">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setLogo(${i},this.files[0])"></div>`).join('');
-  const logoSliders = [0, 1, 2, 3].filter(i => st.logos[i]).map(i => rng('settings.logoScale.' + i, (st.logoScale || [])[i], 40, 120, 'حجم الشعار ' + (i + 1))).join('');
+  const logos = st.logos.map((lg, i) => `<div class="card" style="padding:6px"><div class="row"><span>${i + 1}</span><img src="${lg}" style="height:36px;max-width:90px;object-fit:contain"><button class="sm" onclick="mvLogo(${i},-1)">▲</button><button class="sm" onclick="mvLogo(${i},1)">▼</button><button class="sm red" onclick="rmLogo(${i})">حذف</button></div>${rng('settings.logoScale.' + i, (st.logoScale || [])[i], 30, 150, 'حجم الشعار')}</div>`).join('') + `<div class="row"><button class="dark" onclick="document.getElementById('lgAdd').click()">+ إضافة شعار</button><input id="lgAdd" type="file" accept="image/*" multiple style="display:none" onchange="addLogos(this.files)"></div>`;
+  const logoSliders = '';
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
-   <label>الشعارات (حتى 4، تترتب تلقائياً في شريط أعلى الصفحة، والأول يظهر كعلامة مائية)</label>${logos}
+   <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، والأول يظهر كعلامة مائية)</label>${logos}
    ${logoSliders}
    ${rng('settings.fontScale', st.fontScale, 60, 140, 'حجم الخط في كل التقرير')}
    <div class="card" style="border:2px solid #b8a58c"><b>🖼️ صورة الغلاف (الصفحة الأولى)</b>${st.hero ? `<img src="${st.hero}" style="display:block;width:100%;max-height:180px;object-fit:contain;margin:6px 0;border-radius:8px;background:#eee">` : '<div class="hint">لم يتم رفع صورة بعد</div>'}<div class="row"><label class="btnlbl" style="cursor:pointer;background:#2b2b2b;color:#fff;padding:7px 12px;border-radius:8px">${st.hero ? 'استبدال الصورة' : 'رفع صورة الغلاف'}<input type="file" accept="image/*" style="display:none" onchange="setImg('settings.hero',this.files[0])"></label>${st.hero ? `<button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف الصورة</button>` : ''}</div><div class="hint">تظهر في الغلاف في المعاينة وفي PowerPoint وWord وPDF. تتحكم في حجمها من شريط "حجم صورة الغلاف" تحت.</div></div>
@@ -424,9 +479,10 @@ function renderEditor() {
   const mpx = S.manpower, sh = S.settings.sheet || {};
   const sX = `<div class="row"><button onclick="document.getElementById('xf').click()">استيراد تلقائي (تنسيق تقرير العمالة والمعدات)</button></div><input id="xf" type="file" accept=".xlsx,.xls" hidden onchange="importFile('sheet',this.files[0]);this.value=''">
    <div class="row"><button class="dark" onclick="document.getElementById('xm').click()">استيراد من أي ملف (اختيار الأعمدة)</button></div><input id="xm" type="file" accept=".xlsx,.xls,.csv" hidden onchange="openMapper(this.files[0],'labor');this.value=''"><p class="hint">يقرأ ملف تقرير العمالة والمعدات بنفس تنسيقه: الكادر الإداري والهندسي، العمالة بالمقاول ومكان العمل، والمعدات. بعد الاستيراد تقدر تعدّل كل رقم هنا.</p>
+   <label>حجم الورقة: <select onchange="upd('settings.page',this.value);renderAll()">${Object.keys(PG).map(k => `<option value="${k}" ${pgKey() === k ? 'selected' : ''}>${PG[k][2]}</option>`).join('')}</select></label>
    <label>اتجاه الصفحة: <select onchange="upd('settings.orient',this.value);renderAll()"><option value="p" ${S.settings.orient !== 'l' ? 'selected' : ''}>طولي (Portrait)</option><option value="l" ${S.settings.orient === 'l' ? 'selected' : ''}>عرضي (Landscape)</option></select></label>
    <label><input type="checkbox" ${S.settings.onePage ? 'checked' : ''} onchange="upd('settings.onePage',this.checked)"> عرض شيت الأعداد (العمالة + الكادر + المعدات + الملخص) في صفحة واحدة</label>
-   ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%')}${rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%')}${rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
+   ${S.settings.onePage ? `<div class="card"><b>التحكم في شيت الأعداد</b>${rngU('settings.sheet.scale', sh.scale, 30, 140, 'حجم الشيت', '%')}${rngU('settings.sheet.rowH', sh.rowH, 50, 160, 'ارتفاع الصفوف', '%')}${rngU('settings.sheet.dx', sh.dx, -300, 300, 'تحريك أفقي (يمين / شمال)', '')}${rngU('settings.sheet.dy', sh.dy, -300, 300, 'تحريك رأسي (فوق / تحت)', '')}${S.manpower.grid && !S.settings.simple ? rngU('settings.sheet.wItem', sh.wItem, 60, 160, 'عرض الشيت (تمدد أفقي)', '%') : rngU('settings.sheet.wItem', sh.wItem, 50, 200, 'عرض عمود البند', '%') + rngU('settings.sheet.wContr', sh.wContr, 50, 200, 'عرض عمود المقاول', '%') + rngU('settings.sheet.wPlace', sh.wPlace, 50, 200, 'عرض عمود مكان العمل', '%')}${S.manpower.grid ? `<label><input type="checkbox" ${S.settings.simple ? 'checked' : ''} onchange="upd('settings.simple',this.checked);renderAll()"> عرض مبسط (قابل للتعديل) بدل شكل ملف Excel الأصلي</label>` : ''}<div class="row"><button class="sm" onclick="S.settings.sheet={scale:100,dx:0,dy:0,wItem:100,wContr:100,wPlace:100,rowH:100};save();renderAll()">إعادة الضبط</button></div><div class="hint">الشيت دايماً في صفحة واحدة، ويتصغر تلقائياً عشان يتسع. التعديلات دي بتتطبق في المعاينة وPowerPoint وWord وPDF.</div></div>` : ''}
    <b>الكادر الإداري والهندسي</b>` + (mpx.staff || []).map((r, i) => `<div class="row">${inp(`manpower.staff.${i}.role`, r.role, 'التخصص')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.staff.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.staff',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.staff.push({role:'',count:''});save();renderAll()">+ إضافة</button>
    <br><br><b>العمالة</b>` + (mpx.labor || []).map((r, i) => `<div class="card"><div class="row">${inp(`manpower.labor.${i}.item`, r.item, 'البند')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.labor.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.labor',${i})">×</button></div><div class="row">${inpC(`manpower.labor.${i}.contractor`, r.contractor, 'المقاول')}${inp(`manpower.labor.${i}.place`, r.place, 'مكان العمل')}</div></div>`).join('') + `<button class="sm" onclick="S.manpower.labor.push({item:'',contractor:'',count:'',place:''});save();renderAll()">+ إضافة بند عمالة</button>
    <br><br><b>المعدات</b>` + (mpx.equip || []).map((r, i) => `<div class="row">${inp(`manpower.equip.${i}.name`, r.name, 'المعدة')}<input type="number" min="0" style="max-width:80px" value="${esc(r.count)}" oninput="upd('manpower.equip.${i}.count',this.value)"><button class="sm red" onclick="del('manpower.equip',${i})">×</button></div>`).join('') + `<button class="sm" onclick="S.manpower.equip.push({name:'',count:''});save();renderAll()">+ إضافة معدة</button>`;
@@ -452,8 +508,10 @@ function renderEditor() {
   ed.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { d.open ? openSet.add(d.dataset.id) : openSet.delete(d.dataset.id); }));
 }
 function renderAll() { renderEditor(); renderPreview(); }
-async function setLogo(i, f) { if (!f) return; S.settings.logos[i] = await readImg(f, 700, true); S.settings.logos = S.settings.logos.filter((v, k) => v || k < 4); save(); renderAll(); }
-function rmLogo(i) { S.settings.logos.splice(i, 1); save(); renderAll(); }
+async function addLogos(fl) { for (const f of fl) S.settings.logos.push(await readImg(f, 700, true)); save(); renderAll(); }
+async function setLogo(i, f) { if (!f) return; S.settings.logos[i] = await readImg(f, 700, true); save(); renderAll(); }
+function mvLogo(i, d) { const L = S.settings.logos, j = i + d; if (j < 0 || j >= L.length) return; const sc = S.settings.logoScale = S.settings.logoScale || []; while (sc.length < L.length) sc.push(100); [L[i], L[j]] = [L[j], L[i]]; [sc[i], sc[j]] = [sc[j], sc[i]]; save(); renderAll(); }
+function rmLogo(i) { S.settings.logos.splice(i, 1); if (S.settings.logoScale) S.settings.logoScale.splice(i, 1); save(); renderAll(); }
 function addRoles() { ROLES.forEach(r => S.manpower.rows.push({ role: r, company: '', count: '' })); save(); renderAll(); }
 function dup(i) { const c = JSON.parse(JSON.stringify(S.works[i])); c.photos = []; S.works.splice(i + 1, 0, c); save(); renderAll(); }
 
@@ -504,9 +562,10 @@ async function importFile(kind, f) {
   if (!f) return; if (!(await ensureLib('XLSX'))) return toast('تعذر تحميل مكتبة Excel');
   if (kind === 'sheet') {
     try {
-      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); let res = null;
-      for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) break; }
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellStyles: true }); let res = null, gws = null;
+      for (const nm of wb.SheetNames) { const ws = wb.Sheets[nm]; const rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0; ws['!ref'] = XLSX.utils.encode_range(rg); const g = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); res = parseSheet(g); if (res) { gws = ws; break; } }
       if (!res) return toast('ما لقيتش تنسيق العمالة والمعدات في الملف');
+      try { S.manpower.grid = buildGrid(gws, wb); } catch (e) { console.error(e); S.manpower.grid = null; }
       S.manpower.staff = res.staff; S.manpower.labor = res.labor; S.manpower.equip = res.equip; S.settings.onePage = true;
       if (res.project && !S.settings.project) S.settings.project = res.project;
       save(); renderAll(); toast('تم الاستيراد: ' + res.staff.length + ' كادر، ' + res.labor.length + ' بند عمالة، ' + res.equip.length + ' معدة'); openSet.add('sx'); renderEditor();
@@ -630,11 +689,32 @@ async function exportDOCX_() {
   ch.push(para(fmtDate(st.date), { bold: true, size: 32, color: '555555' }));
   if (st.hero) { const r = await pic(st.hero, 520, 420); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 200 }, children: [r] })); }
   // manpower (imported sheet)
-  if (st.onePage && ((S.manpower.labor || []).length || (S.manpower.staff || []).length)) {
+  if (useGrid()) {
+    const g = S.manpower.grid, L = gridLayout(), meta = L.pop(), sh = st.sheet || {};
+    const [pw, ph] = docSize(), tw = pw - 1800, uh = ph - 3300;
+    const sc = Math.min(tw / meta.Wn, uh / meta.Hn) * (sh.scale || 100) / 100;
+    const cw = g.colw.map(w => Math.max(40, Math.round(w * sc))), tot = cw.reduce((a, b) => a + b, 0);
+    const at = {}; g.cells.forEach((c, i) => { at[c.r + ',' + c.c] = [c, L[i]]; });
+    const occ = {}; g.cells.forEach(c => { for (let r = c.r; r < c.r + c.rs; r++) for (let k = c.c; k < c.c + c.cs; k++) if (r !== c.r || k !== c.c) occ[r + ',' + k] = 1; });
+    const bd = { style: D.BorderStyle.SINGLE, size: 4, color: '7D7468' }, borders = { top: bd, bottom: bd, left: bd, right: bd };
+    const rowsW = [];
+    for (let r = 0; r < g.nr; r++) {
+      const kids = [];
+      for (let c = 0; c < g.nc; c++) {
+        if (occ[r + ',' + c]) continue;
+        const e = at[r + ',' + c], cell = e ? e[0] : { rs: 1, cs: 1, t: '', fill: '' }, lay = e ? e[1] : { t: '', fs: 10, bold: false };
+        let w = 0; for (let k = c; k < c + cell.cs && k < g.nc; k++) w += cw[k];
+        kids.push(new D.TableCell({ borders, columnSpan: cell.cs > 1 ? cell.cs : undefined, rowSpan: cell.rs > 1 ? cell.rs : undefined, width: { size: w, type: D.WidthType.DXA }, shading: { type: D.ShadingType.CLEAR, fill: (cell.fill || '#FFFFFF').replace('#', ''), color: 'auto' }, verticalAlign: D.VerticalAlign.CENTER, margins: { top: 0, bottom: 0, left: 20, right: 20 }, children: [para(lay.t, { bold: lay.bold, size: Math.max(5, Math.round(lay.fs * sc / 10 * ((st.fontScale || 100) / 100))), before: 0, after: 0 })] }));
+      }
+      rowsW.push(new D.TableRow({ height: { value: Math.max(60, Math.round(g.rowh[r] * sc * (sh.rowH || 100) / 100)), rule: D.HeightRule.EXACT }, cantSplit: true, children: kids }));
+    }
+    ch.push(para('', { size: 2, brk: true, before: 0, after: 0 }));
+    ch.push(new D.Table({ visuallyRightToLeft: g.rtl, alignment: D.AlignmentType.CENTER, layout: D.TableLayoutType.FIXED, width: { size: tot, type: D.WidthType.DXA }, columnWidths: cw, rows: rowsW }));
+  } else if (st.onePage && ((S.manpower.labor || []).length || (S.manpower.staff || []).length)) {
     const d = sheetData(), sh = st.sheet || {};
     const half = Math.ceil(d.labor.length / 2), A = d.labor.slice(0, half), B = d.labor.slice(half), pad = ['', '', '', '', ''];
     const bottomRows = Math.max(d.staff.length + 2, d.equip.length + 2, d.summary.length + 1);
-    const pageH = isLand() ? 11906 : 16838, usable = pageH - 3300 - (sh.dy > 0 ? sh.dy * 4 : 0);
+    const pageH = docSize()[1], usable = pageH - 3300 - (sh.dy > 0 ? sh.dy * 4 : 0);
     const kf = (sh.scale || 100) / 100;
     const rhT = Math.max(100, Math.min(330, Math.floor(usable / (half + 1 + bottomRows + 1)))) , rh = Math.round(rhT * kf * (sh.rowH || 100) / 100);
     const fsz = Math.max(6, Math.min(20, Math.round(rh * 0.075)));
@@ -710,9 +790,9 @@ async function exportDOCX_() {
   ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
   // header logos
   const logos = st.logos.filter(Boolean), hr = [];
-  for (const l of logos) { const r = await pic(l, 110, 40); if (r) { hr.push(r); hr.push(run('   ')); } }
+  for (const [li, l] of logos.entries()) { const lk = ((st.logoScale || [])[li] || 100) / 100; const r = await pic(l, Math.round(110 * lk), Math.round(40 * lk)); if (r) { hr.push(r); hr.push(run('   ')); } }
   const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: hr })] });
-  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: 11906, height: 16838, orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, children: ch }] });
+  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: Math.min(...docSize()), height: Math.max(...docSize()), orientation: isLand() ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, children: ch }] });
   const raw = await (await D.Packer.toBlob(doc)).arrayBuffer();
   saveBlob(await repackOffice(raw, DOCX_MIME), 'daily-report-' + st.date + '.docx');
   toast('تم تحميل ملف Word');
