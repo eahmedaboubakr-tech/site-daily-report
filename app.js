@@ -60,9 +60,10 @@ const I = (x, y, w, h, src, o = {}) => Object.assign({ t: 'img', x, y, w, h, src
 function headerEls(slide) {
   const st = S.settings, logos = st.logos.filter(Boolean);
   const els = [];
-  if (logos[0]) els.push(I(120, 330, 840, 760, logos[0], { fit: 'contain', opacity: 0.07 }));
-  els.push(R(0, 0, W, 134, { fill: COL.dark }));
-  if (logos.length) {
+  const showHead = !(st.coverOnly && !slide.cover);
+  if (logos[0] && !st.noWatermark) els.push(I(120, 330, 840, 760, logos[0], { fit: 'contain', opacity: 0.07 }));
+  if (showHead) els.push(R(0, 0, W, 134, { fill: COL.dark }));
+  if (!showHead) { } else if (logos.length) {
     const n = logos.length, gap = 14, sw = Math.min(250, (W - 40 - gap * (n - 1)) / n), tot = n * sw + (n - 1) * gap;
     let x0 = (W - tot) / 2;
     logos.forEach((l, i) => { const x = x0 + (n - 1 - i) * (sw + gap); els.push(R(x, 18, sw, 98, { fill: '#ffffff', r: 14 })); els.push(I(x + 10, 24, sw - 20, 86, l, { fit: 'contain' })); });
@@ -86,7 +87,8 @@ function photoGrid(s, chunk, ay, ah) {
 function buildSlides() {
   const st = S.settings, out = [];
   // cover
-  { const s = { els: [] };
+  { const s = { els: [], cover: true };
+    s.cover = true;
     s.els.push(T(20, 160, W - 40, 90, st.title || 'التقرير اليومي', { size: 56, bold: true }));
     if (st.project) s.els.push(T(40, 260, W - 80, 130, st.project, { size: 40, bold: true }));
     s.els.push(T(40, 405, W - 80, 70, fmtDate(st.date), { size: 36, bold: true, color: '#555' }));
@@ -247,8 +249,10 @@ function renderEditor() {
   const s1 = `<label>اسم المشروع</label>${inp('settings.project', st.project)}
    <label>عنوان التقرير</label>${inp('settings.title', st.title)}
    <label>التاريخ</label><input type="date" value="${esc(st.date)}" oninput="upd('settings.date',this.value)">
-   <label>الشعارات (حتى 4، تظهر في أعلى كل صفحة، ويظهر الأول كعلامة مائية)</label>${logos}
+   <label>الشعارات (حتى 4، تترتب تلقائياً في شريط أعلى الصفحة، والأول يظهر كعلامة مائية)</label>${logos}
    <label>صورة الغلاف (المشروع)</label><div class="row">${st.hero ? `<img src="${st.hero}" style="height:40px"><button class="sm red" onclick="S.settings.hero='';save();renderAll()">حذف</button>` : ''}<input type="file" accept="image/*" onchange="setImg('settings.hero',this.files[0])"></div>
+   <label><input type="checkbox" ${st.coverOnly ? 'checked' : ''} onchange="upd('settings.coverOnly',this.checked)"> إظهار الشعارات في صفحة الغلاف فقط</label>
+   <label><input type="checkbox" ${st.noWatermark ? 'checked' : ''} onchange="upd('settings.noWatermark',this.checked)"> إخفاء العلامة المائية</label>
    <p class="hint">الشعارات واسم المشروع تتحفظ على جهازك فقط، ولا تتبعت لأي مكان.</p>
    <button class="dark sm" onclick="loadDemo()">تحميل مثال تجريبي</button>`;
   const mp = S.manpower;
@@ -300,3 +304,76 @@ function loadDemo() {
   const v = await DB.get('state'); if (v && v.settings) S = Object.assign(blank(), v);
   renderAll();
 })();
+
+
+/* ---------- Word export ---------- */
+async function exportDOCX() {
+  if (typeof docx === 'undefined') return toast('تعذر تحميل مكتبة Word');
+  toast('جاري تجهيز ملف Word...');
+  const D = docx, st = S.settings, FONT = 'Tahoma';
+  const bytes = u => { const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  const run = (t, o = {}) => new D.TextRun(Object.assign({ text: String(t == null ? '' : t), font: FONT, rightToLeft: true }, o));
+  const para = (t, o = {}) => new D.Paragraph({ bidirectional: true, alignment: o.align || D.AlignmentType.CENTER, pageBreakBefore: !!o.brk, spacing: { before: o.before || 80, after: o.after || 80 }, children: [run(t, { bold: !!o.bold, size: (o.size || 24), color: o.color })] });
+  async function pic(src, maxW, maxH) { const im = await loadImg(src); if (!im) return null; const k = Math.min(maxW / im.width, maxH / im.height, 1e9); const type = src.startsWith('data:image/png') ? 'png' : 'jpg'; return new D.ImageRun({ type, data: bytes(src), transformation: { width: Math.round(im.width * k), height: Math.round(im.height * k) } }); }
+  const border = { style: D.BorderStyle.SINGLE, size: 4, color: '8A7F70' };
+  const borders = { top: border, bottom: border, left: border, right: border };
+  const cell = (t, o = {}) => new D.TableCell({ borders, width: o.w ? { size: o.w, type: D.WidthType.PERCENTAGE } : undefined, columnSpan: o.span, shading: o.fill ? { type: D.ShadingType.CLEAR, fill: o.fill, color: 'auto' } : undefined, verticalAlign: D.VerticalAlign.CENTER, children: [para(t, { bold: o.bold, size: 22, before: 40, after: 40, color: o.color })] });
+  const table = rows => new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows });
+  const photosTable = async (arr, cols, mw, mh) => {
+    const rows = []; for (let i = 0; i < arr.length; i += cols) { const cells = []; for (let j = 0; j < cols; j++) { const src = arr[i + j]; const r = src ? await pic(src, mw, mh) : null; cells.push(new D.TableCell({ borders: { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } }, children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 60, after: 60 }, children: r ? [r] : [] })] })); } rows.push(new D.TableRow({ children: cells })); }
+    return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows });
+  };
+  const ch = [];
+  // cover
+  ch.push(para(st.title || 'التقرير اليومي', { bold: true, size: 56, before: 200 }));
+  if (st.project) ch.push(para(st.project, { bold: true, size: 40 }));
+  ch.push(para(fmtDate(st.date), { bold: true, size: 32, color: '555555' }));
+  if (st.hero) { const r = await pic(st.hero, 520, 420); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 200 }, children: [r] })); }
+  // manpower
+  const mp = S.manpower;
+  if (mp.image || mp.rows.length) {
+    ch.push(para('بيان أعداد اليد العاملة بالموقع', { bold: true, size: 36, brk: true }));
+    if (mp.image) { const r = await pic(mp.image, 560, 760); if (r) ch.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [r] })); }
+    else {
+      const hd = ['م', 'المسمى الوظيفي', 'الشركة / المقاول', 'العدد'], w = [8, 42, 35, 15];
+      const rows = [new D.TableRow({ tableHeader: true, children: hd.map((h, i) => cell(h, { w: w[i], fill: '2B2B2B', bold: true, color: 'FFFFFF' })) })];
+      mp.rows.forEach((r, i) => rows.push(new D.TableRow({ children: [String(i + 1), r.role, r.company, r.count].map((v, k) => cell(v, { w: w[k], fill: i % 2 ? 'F3F1ED' : undefined })) })));
+      const tot = mp.rows.reduce((a, r) => a + (parseFloat(r.count) || 0), 0);
+      rows.push(new D.TableRow({ children: [cell('', { w: w[0], fill: 'B8A58C' }), cell('إجمالي اليد العاملة', { w: w[1], fill: 'B8A58C', bold: true }), cell('', { w: w[2], fill: 'B8A58C' }), cell(String(tot), { w: w[3], fill: 'B8A58C', bold: true })] }));
+      ch.push(table(rows));
+    }
+  }
+  for (const sp of S.supplies) {
+    ch.push(para('التوريدات الخاصة بالمشروع', { bold: true, size: 36, brk: true }));
+    ch.push(await photosTable(sp.photos.filter(Boolean), 1, 460, 300));
+    ch.push(para(sp.material || '', { bold: true, size: 30 }));
+    if (sp.supplier) ch.push(para('المورد: ' + sp.supplier, { size: 26 }));
+  }
+  if (S.works.length) ch.push(para('الأعمال المنفذة بالمشروع', { bold: true, size: 44, brk: true, before: 1500 }));
+  for (const w of S.works) {
+    const ph = w.photos.filter(Boolean);
+    ch.push(para(w.cat || '', { bold: true, size: 36, brk: true }));
+    if (ph.length) ch.push(await photosTable(ph, ph.length === 1 ? 1 : (ph.length === 2 || ph.length === 4 ? 2 : 3), ph.length === 1 ? 300 : (ph.length === 2 || ph.length === 4 ? 230 : 150), ph.length === 1 ? 420 : 260));
+    ch.push(para('', {}));
+    ch.push(table([
+      new D.TableRow({ children: [cell('الأعمال', { w: 20, fill: 'E6E1D9', bold: true }), cell(w.work, { w: 80, span: 3, bold: true })] }),
+      new D.TableRow({ children: [cell('المكان', { w: 20, fill: 'E6E1D9', bold: true }), cell(w.zone, { w: 80, span: 3 })] }),
+      new D.TableRow({ children: [cell('المبنى', { w: 20, fill: 'E6E1D9', bold: true }), cell(w.building, { w: 20 }), cell(w.floor, { w: 25 }), cell(w.location, { w: 35 })] })
+    ]));
+  }
+  for (const pg of (S.pages || [])) {
+    ch.push(para(pg.title || '', { bold: true, size: 36, brk: true }));
+    (pg.text || '').split('\n').forEach(l => ch.push(para(l, { size: 26, align: D.AlignmentType.RIGHT })));
+    const ph = pg.photos.filter(Boolean); if (ph.length) ch.push(await photosTable(ph, ph.length === 1 ? 1 : 2, ph.length === 1 ? 320 : 230, 300));
+  }
+  ch.push(para('نهاية التقرير اليومي', { bold: true, size: 44, brk: true, before: 1500 }));
+  ch.push(para('شكراً لكم', { bold: true, size: 56, color: '8A7A64' }));
+  // header logos
+  const logos = st.logos.filter(Boolean), hr = [];
+  for (const l of logos) { const r = await pic(l, 110, 40); if (r) { hr.push(r); hr.push(run('   ')); } }
+  const header = new D.Header({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: hr })] });
+  const doc = new D.Document({ sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1000, bottom: 900, left: 900, right: 900 } } }, headers: { default: header }, children: ch }] });
+  const blob = await D.Packer.toBlob(doc);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'التقرير-اليومي-' + st.date + '.docx'; document.body.appendChild(a); a.click(); a.remove();
+  toast('تم تحميل ملف Word');
+}

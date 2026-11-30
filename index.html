@@ -46,6 +46,7 @@ input[type=text],input[type=date],input[type=number],select,textarea{width:100%;
 <header class="top">
  <h1>مُنشئ التقرير اليومي للموقع</h1>
  <button onclick="exportPPTX()">تحميل PowerPoint</button>
+ <button onclick="exportDOCX()">تحميل Word</button>
  <button onclick="exportPDF()">حفظ PDF / طباعة</button>
  <button class="dark" onclick="backup()">نسخة احتياطية</button>
  <button class="dark" onclick="document.getElementById('restoreF').click()">استرجاع</button>
@@ -58,6 +59,7 @@ input[type=text],input[type=date],input[type=number],select,textarea{width:100%;
 </main>
 <div id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
