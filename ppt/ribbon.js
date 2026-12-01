@@ -33,6 +33,43 @@ function customGroup(parent, title, html) {
   g.className = 'rbg'; g.innerHTML = '<b>' + title + '</b>' + html;
   parent.appendChild(g); return g;
 }
+/* ---------------- PDF import (pdf.js, client side, free) ---------------- */
+async function loadPdfJs() {
+  if (window.pdfjsLib) return true;
+  const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  try { await new Promise((res, rej) => { const el = document.createElement('script'); el.src = base + 'pdf.min.js'; el.onload = res; el.onerror = rej; document.head.appendChild(el); }); } catch (e) { return false; }
+  if (!window.pdfjsLib) return false; pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; return true;
+}
+async function importPdf(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name)) return toast('الملف ليس PDF');
+  say('جاري تحميل قارئ PDF ...');
+  if (!(await loadPdfJs())) return say('تعذر تحميل قارئ PDF. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.', 'err');
+  try {
+    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, n = doc.numPages, max = 40;
+    if (n > max && !window.confirm('الملف فيه ' + n + ' صفحة. استيراد أول ' + max + ' صفحة فقط؟')) return;
+    const nm = (file.name || 'PDF').replace(/\.pdf$/i, '');
+    for (let p = 1; p <= Math.min(n, max); p++) {
+      say('جاري استيراد الصفحة ' + p + ' من ' + Math.min(n, max) + ' ...');
+      const pg = await doc.getPage(p), vp0 = pg.getViewport({ scale: 1 }), sc = Math.min(2, 1500 / vp0.width), vp = pg.getViewport({ scale: sc });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: cx, viewport: vp }).promise;
+      const img = cv.toDataURL('image/jpeg', 0.85);
+      addBlock('canvas'); const b = S.blocks[S.blocks.length - 1];
+      b.title = uniqueName(nm + (n > 1 ? ' - ص' + p : ''));
+      const o = cvNew('photo', 0); Object.assign(o, { x: 0.02, y: 0.02, w: 0.96, h: 0.96, img, fit: 'contain', r: 0 }); b.objs = [o];
+      save(); renderAll();
+    }
+    say('✔ تم استيراد ' + Math.min(n, max) + ' صفحة من PDF. كل صفحة صورة (لا يمكن تعديل نصها).', 'ok');
+  } catch (e) { console.error(e); say('تعذر قراءة ملف PDF', 'err'); }
+}
+function importGroup(parent) {
+  const g = customGroup(parent, 'استيراد',
+    '<div class="row"><button class="dark" onclick="$(\'xlLink\').click()">📊 Excel (جزء / ربط)</button><button class="dark" onclick="$(\'impF\').click()">📄 PowerPoint / Word</button><button class="dark" onclick="$(\'impPdf\').click()">📕 PDF</button></div>' +
+    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
+  return g;
+}
 function buildCustomBands() {
   const ins = $('band-insert');
   const g1 = customGroup(ins, 'لصق وربط',
@@ -50,6 +87,8 @@ function buildCustomBands() {
     '<button class="sm" onclick="addBlock(\'divider\')">+ صفحة عنوان</button></div>' +
     '<div class="row"><select style="flex:1" onchange="addTemplate(this.value);this.value=\'\'"><option value="">قالب جاهز...</option>' + tpl + '</select></div>' +
     '<div class="row"><button class="sm dark" onclick="document.getElementById(\'impF\').click()">⬇️ استيراد PPTX / Word</button></div>');
+  { const pi = document.createElement('input'); pi.type = 'file'; pi.accept = '.pdf'; pi.hidden = true; pi.id = 'impPdf'; pi.onchange = () => { const f = pi.files[0]; pi.value = ''; if (f) importPdf(f); }; document.body.appendChild(pi); }
+  importGroup($('band-file')); importGroup($('band-home'));
   const ex = $('band-export');
   customGroup(ex, 'تصدير التقرير',
     '<div class="row"><button onclick="exportPPTX()">تحميل PowerPoint</button>' +
@@ -81,7 +120,7 @@ const TAB_FOR = { s1: 'home', sp: 'design', so: 'order', };
 const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع']];
 let OPENPANEL = null;
 function closePanel() { const pop = $('filepop'); if (OPENPANEL && SEC[OPENPANEL]) $('pagepool').appendChild(SEC[OPENPANEL]); OPENPANEL = null; if (pop) pop.style.display = 'none'; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.remove('on')); }
-function refreshPanel() { const pop = $('filepop'); if (!pop || !OPENPANEL) return; const d = SEC[OPENPANEL]; if (!d) return closePanel(); const t = pop.querySelector('.pt'); t.textContent = (FILE_PANELS.find(p => p[0] === OPENPANEL) || [0, ''])[1]; pop.querySelector('.pb').appendChild(d); d.open = true; pop.style.display = 'block'; }
+function refreshPanel() { const pop = $('filepop'); if (!pop || !OPENPANEL) return; const d = SEC[OPENPANEL]; if (!d) return closePanel(); const t = pop.querySelector('.pt'); t.textContent = (FILE_PANELS.find(p => p[0] === OPENPANEL) || [0, ''])[1]; pop.querySelector('.pb').appendChild(d); d.open = true; pop.style.top = (($('ribbon') || document.body).getBoundingClientRect().bottom + 6) + 'px'; pop.style.display = 'block'; }
 function togglePanel(id) { if (OPENPANEL === id) return closePanel(); if (OPENPANEL) closePanel(); OPENPANEL = id; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.toggle('on', b.dataset.p === id)); refreshPanel(); }
 const SEC_FOR = { mp: 'sx', qty: 'sq', sup: 's3', works: 's4', pages: 's5' };
 const origRenderEditor = renderEditor;
