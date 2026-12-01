@@ -115,20 +115,27 @@ function fixImportedCanvas(b) {
   const ph = b.objs.filter(o => o.k === 'photo' && o.img);
   const phTop = ph.length ? Math.min.apply(null, ph.map(o => o.y)) : 1;
   const txs = b.objs.filter(o => o.k === 'text').sort((m, n) => m.y - n.y);
-  const titles = (txs.length && txs[0].y < 0.25 && txs[0].y < phTop) ? [txs[0]] : [];
+  let titles = (txs.length && txs[0].y < 0.25 && txs[0].y < phTop) ? [txs[0]] : [];
+  if (!titles.length && txs.length > 1) { const tt = txs.slice().sort((m, n) => (n.size || 0) - (m.size || 0))[0]; if (tt && (tt.size || 0) > Math.max.apply(null, txs.filter(x => x !== tt).map(x => x.size || 0)) && String(tt.text || '').length < 120) titles = [tt]; }
+  if (!titles.length && txs.length === 1 && txs[0].y > phTop && String(txs[0].text || '').length < 60 && (txs[0].bold || (txs[0].size || 0) >= 26)) titles = [txs[0]];
   const body = b.objs.filter(o => (o.k === 'table' || o.k === 'rect' || o.k === 'line' || o.k === 'text') && titles.indexOf(o) < 0);
   if (!ph.length) return false;
   if (ph.length < 2 && !body.length) return false;
   let y0 = 0.02;
-  titles.forEach(t => { t.x = 0.02; t.w = 0.96; y0 = Math.max(y0, t.y + t.h + 0.015); });
+  titles.forEach(t => { t.x = 0.02; t.w = 0.96; if (t.y > phTop - 0.005) t.y = 0.02; t.h = Math.max(t.h || 0.06, 0.06); y0 = Math.max(y0, t.y + t.h + 0.015); });
   body.sort((m, n) => m.y - n.y);
   body.forEach(o => { if (o.k === 'table') o.h = Math.min(o.h || 0.15, 0.28); });
+  const PWx = pgW(), PHx = pgH();
+  const need = (o, w) => { const s = o.size || 22, cpl = Math.max(4, Math.floor(PWx * w / (s * 0.56))); const ln = String(o.text || '').split('\n').reduce((n, t) => n + Math.max(1, Math.ceil(t.length / cpl)), 0); return (ln * s * 1.45 + 24) / PHx; };
+  const bodyW = 0.96;
+  body.forEach(o => { if (o.k === 'text') { let g = 0; while (need(o, bodyW) > 0.22 && (o.size || 22) > 12 && g++ < 30) o.size = (o.size || 22) - 1; o.h = need(o, bodyW); o.align = 'right'; o.rtl = true; } });
   let bh = 0; body.forEach(o => { bh += (o.h || 0.1) + 0.012; });
   let yMax = 0.985 - bh;
   if (yMax - y0 < 0.15) yMax = Math.min(0.985, y0 + 0.15);
   cvGridRects(ph.map(o => o.img), y0, 0.012, yMax).forEach((r, i) => { Object.assign(ph[i], r, { fit: 'contain', r: 0 }); });
   let yb = yMax + 0.015;
-  body.forEach(o => { o.x = 0.02; o.w = 0.96; o.y = yb; yb += (o.h || 0.1) + 0.012; });
+  const bx = 0.02;
+  body.forEach(o => { const tx = o.k === 'text'; o.x = tx ? bx : 0.02; o.w = tx ? bodyW : 0.96; o.y = yb; yb += (o.h || 0.1) + 0.012; });
   b.sem = null; b.semN = 0; b.autoPh = false;
   return true;
 }
@@ -425,4 +432,4 @@ function cvAttach(slideEl, sl) {
   slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
   slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
   paint();
-      }
+                                                                                                                                                                               }
