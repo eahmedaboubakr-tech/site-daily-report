@@ -169,7 +169,7 @@ function shortPageName() {
 renderPreview = function () {
   clearTimeout(prevT);
   prevT = setTimeout(() => {
-    const slides = buildSlides();
+    let slides; try { slides = buildSlides(); } catch (e) { console.error(e); say('تعذر رسم الصفحات: ' + (e && e.message || e) + ' (جرّب "للخلف" أو أعد تحميل الصفحة)', 'err'); return; }
     buildKeyMap(slides.length, slides);
     if (SEL >= slides.length) SEL = slides.length - 1;
     if (SEL < 0) SEL = 0;
