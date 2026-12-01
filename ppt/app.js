@@ -767,6 +767,8 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!confirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
+window.RB_VER = '73';
+function resetReport() { if (!confirm('مسح التقرير الحالي والبدء بتقرير فارغ؟ سيتم حفظ نسخة من الحالي في التقارير المحفوظة أولاً.')) return; Promise.resolve(saveReport()).catch(() => { }).then(() => { const keep = S.settings; S = blank(); try { S.settings = Object.assign(S.settings, { logos: keep.logos, wm: keep.wm }); } catch (e) { } save(); renderAll(); toast('تم مسح التقرير (النسخة السابقة في التقارير المحفوظة)'); }); }
 function newDay() { if (!confirm('بدء تقرير يوم جديد؟ سيتم حفظ تقرير اليوم الحالي في التقارير المحفوظة، والاحتفاظ بكل الإعدادات (الشعارات، الألوان، العلامة المائية، الورقة والهوامش) واسم المشروع والوظائف (بدون أعداد).')) return; const o = S.settings, rows = S.manpower.rows; saveReport().then(() => { const oldB = S.blocks || []; S = blank(); S.blocks = oldB.map(b => Object.assign({}, b, b.type === 'table' ? { rows: [b.cols.map(() => '')] } : b.type === 'photos' ? { photos: [], text: '' } : {})); const keep = JSON.parse(JSON.stringify(o)); keep.date = S.settings.date; keep.hero = ''; keep.heroScale = 100; S.settings = keep; S.manpower.rows = rows.map(r => ({ role: r.role, company: r.company, count: '' })); save(); renderAll(); }); }
 
 /* ---------- editor ---------- */
@@ -1610,7 +1612,7 @@ async function importOffice(file, only) {
   let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return say('تعذر قراءة الملف (قد يكون تالفاً أو ليس بصيغة pptx/docx حديثة): ' + (e && e.message || e), 'err'); }
   const rep = { cover: false, works: 0, supplies: 0, pages: 0, tables: [], skipped: [], photos: 0, log: [], file: file.name || '' };
   const LG = s => rep.log.push(s);
-  const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower; const SHT = {};
+  let curSlide = 0; const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower; const SHT = {};
   // watermark: a full-width picture repeated on several slides
   let wmPath = ''; if (isP) { const cnt = {}; pages.forEach(p => new Set(p.pics.filter(q => q.g && q.g.w >= 0.97 && q.g.y > 0.05).map(q => q.path)).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; })); const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; if (best && best[1] >= 2) wmPath = best[0]; }
   const sigOf = {}, sigCnt = {}; for (const p of pages) for (const q of p.pics) { if (!sigOf[q.path]) { const f = z.file(q.path); if (f) { const u = await f.async('uint8array'); let h = u.length; for (let k = 0; k < u.length; k += 997) h = (h * 31 + u[k]) | 0; sigOf[q.path] = h; } } }
@@ -1646,12 +1648,14 @@ async function importOffice(file, only) {
     }
     if (!objs.length) { rep.perSlide.push('صفحة ' + (i + 1) + ': فارغة في الملف الأصلي (لا نص ولا صور مدعومة)'); return false; }
     const id = 'b' + Date.now().toString(36) + i; const first = title || (lines[0] && lines[0].ps[0]) || '';
-    fbBlocks.push({ id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs });
+    fbBlocks.push({ _i: i, id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs });
     rep.pages++; rep.photos += got;
     rep.perSlide.push('صفحة ' + (i + 1) + ': تم استيرادها كصفحة حرة منسقة (عنوان ثم نص ثم جدول ثم صور بدون تداخل) (' + lines.length + ' نص، ' + (p.tables || []).length + ' جدول، ' + got + ' صورة' + (lost ? '، ' + lost + ' صورة بصيغة غير مدعومة (EMF/WMF) لم تظهر' : '') + ')' + (why ? ' - ' + why : ''));
     return true;
   };
+  extra.push = function (...xs) { xs.forEach(o => { if (o && o._i == null) o._i = curSlide; }); return Array.prototype.push.apply(this, xs); };
   for (let i = 0; i < pages.length; i++) {
+    curSlide = i;
     const p = pages[i]; say('جاري الاستيراد: الصفحة ' + (i + 1) + ' من ' + pages.length + ' ...'); await new Promise(r => setTimeout(r, 0));
     if (p.bad) { if (!(await fallbackPage(p, i, 'الصفحة تالفة جزئياً'))) rep.skipped.push('صفحة ' + (i + 1) + ': ملف الصفحة تالف أو غير مفهوم'); continue; }
     try {
@@ -1718,7 +1722,7 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
   if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
   if (SHT.labor || SHT.staff || SHT.equip) { if (SHT.labor) mp.labor = SHT.labor; if (SHT.staff) mp.staff = SHT.staff; if (SHT.equip) mp.equip = SHT.equip; mp.grid = null; }
   // v55: imports ADD to the report; they never replace or merge into existing pages
-  if (works.length) S.works = (S.works || []).concat(works); if (supplies.length) S.supplies = (S.supplies || []).concat(supplies); if (extra.length) S.pages = (S.pages || []).concat(extra); if (fbBlocks.length) { S.blocks = S.blocks || []; fbBlocks.forEach(b => S.blocks.push(b)); }
+  if (works.length) S.works = (S.works || []).concat(works); if (supplies.length) S.supplies = (S.supplies || []).concat(supplies); if (fbBlocks.length && !only) { /* keep original slide order: every imported slide becomes its own page block, sorted by slide number */ S.blocks = S.blocks || []; const seq = extra.map((pg, k) => Object.assign({ id: 'b' + Date.now().toString(36) + 'p' + k + Math.floor(Math.random() * 1e4).toString(36), type: 'photos', text: '', cols: [], rows: [], photos: [], scale: 100 }, pg)).concat(fbBlocks); seq.sort((m, k) => (m._i || 0) - (k._i || 0)); seq.forEach(b => { delete b._i; S.blocks.push(b); }); } else { if (extra.length) S.pages = (S.pages || []).concat(extra); if (fbBlocks.length) { S.blocks = S.blocks || []; fbBlocks.forEach(b => S.blocks.push(b)); } }
   save(); hCapture(); renderAll(); window.__impRep = rep;
   if (only) {
     const got = { staff: S.manpower.staff, labor: S.manpower.labor, equip: S.manpower.equip, grid: S.manpower.grid, qty: S.qty, works: S.works, sup: S.supplies, pages: S.pages };
