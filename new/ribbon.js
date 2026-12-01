@@ -564,4 +564,15 @@ window.refreshApp = async function () {
   try { if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.unregister())); } } catch (e) { }
   setTimeout(function () { location.replace(location.pathname + '?r=' + Date.now()); }, 400);
 };
-(function () { const b = document.createElement('button'); b.textContent = '🔄 تحديث'; b.title = 'تحميل أحدث نسخة من البرنامج (التقارير تبقى محفوظة)'; b.style.cssText = 'position:fixed;top:4px;left:200px;z-index:8001;background:#2a7de1;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer'; b.onclick = refreshApp; document.body.appendChild(b); })();
+(function () {
+  const bar = document.createElement('div'); bar.id = 'quickbar';
+  bar.style.cssText = 'position:fixed;top:4px;left:200px;z-index:8001;display:flex;gap:6px';
+  [['🔄 تحديث', '#2a7de1', 'refreshApp()', 'تحميل أحدث نسخة (التقارير تبقى محفوظة)'],
+   ['📄 تقرير جديد', '#2e8b57', 'newDay()', 'بدء تقرير يوم جديد مع حفظ الحالي'],
+   ['🧹 مسح التقرير', '#c0392b', 'resetReport()', 'مسح التقرير الحالي (يُحفظ نسخة أولاً)'],
+   ['✨ تنسيق تلقائي', '#8e5bd0', 'cvFixAll()', 'تنسيق كل الصفحات تلقائياً']].forEach(function (x) {
+    const b = document.createElement('button'); b.textContent = x[0]; b.title = x[3]; b.setAttribute('onclick', x[2]);
+    b.style.cssText = 'background:' + x[1] + ';color:#fff;border:0;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer;white-space:nowrap'; bar.appendChild(b);
+  });
+  document.body.appendChild(bar);
+})();
