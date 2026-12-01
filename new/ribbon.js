@@ -205,13 +205,13 @@ function renderStage(slides) {
 }
 function renderThumbs(slides) {
   const th = $('thumbs'); th.innerHTML = '';
-  const k = 122 / pgW();
+  const TW = window.innerWidth <= 820 ? 56 : 122, k = TW / pgW();
   slides.forEach((sl, i) => {
     const b = document.createElement('div');
     b.className = 'thb' + (i === SEL ? ' on' : ''); b.draggable = true;
     const num = document.createElement('span'); num.className = 'thn'; num.textContent = i + 1;
     const mini = document.createElement('div'); mini.className = 'thm';
-    mini.style.height = Math.round(pgH() * k) + 'px';
+    mini.style.height = Math.round(pgH() * k) + 'px'; mini.style.width = TW + 'px'; b.style.width = (TW + 10) + 'px';
     const sle = renderSlide(sl); sle.style.transform = 'scale(' + k + ')';
     mini.appendChild(sle);
     const nm = document.createElement('div'); nm.className = 'tht'; nm.textContent = slideLabel(sl, i, slides.length);
@@ -482,3 +482,5 @@ document.addEventListener('keydown', ev => {
 buildTabs();
 buildCustomBands();
 activateTab('page');
+
+;(function(){ try { const wp = document.getElementById('workpane'), h = wp && wp.querySelector('.wph'); if (!h) return; h.style.cursor = 'pointer'; const lab = h.textContent; const sync = () => { h.textContent = (wp.classList.contains('min') ? '▲ ' : '▼ ') + lab; }; h.addEventListener('click', () => { if (window.innerWidth <= 820) { wp.classList.toggle('min'); sync(); setTimeout(() => { try { fitSlides(); } catch (e) { } }, 50); } }); if (window.innerWidth <= 820) wp.classList.add('min'); sync(); } catch (e) { } })();
