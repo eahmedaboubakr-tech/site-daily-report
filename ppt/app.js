@@ -633,7 +633,7 @@ function renderPreview() {
   }, 200);
 }
 function fitSlides() {
-  const pv = document.getElementById('preview'), avail = Math.min(pv.clientWidth > 900 ? 760 : 620, pv.clientWidth - 14) * zoom / 100;
+  const pv = document.getElementById('preview'); if (!pv) return; const avail = Math.min(pv.clientWidth > 900 ? 760 : 620, pv.clientWidth - 14) * zoom / 100;
   const k = avail / pgW();
   let ps = document.getElementById('pgstyle'); if (!ps) { ps = document.createElement('style'); ps.id = 'pgstyle'; document.head.appendChild(ps); }
   const pin = PG[pgKey()], psz = isLand() ? pin[1] + 'in ' + pin[0] + 'in' : pin[0] + 'in ' + pin[1] + 'in';
