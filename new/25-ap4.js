@@ -404,6 +404,6 @@ function metaLines(m) {
   return rows.map(r => r.parts.sort((a, b) => b.x - a.x).map(t => t.s.trim()).filter(Boolean).join(' ')).filter(Boolean);
 }
 async function metaImg(z, path) {
-  try { const f = z.file(path); if (!f) return null; const u = await f.async('uint8array'); const m = metaParse(u); if (!m) return null; const cv = metaRender(m, 1400); if (!cv) return null; const b = await new Promise(r => cv.toBlob(r, 'image/png')); return b ? await readImg(new File([b], 'i.png', { type: 'image/png' }), 1400, true) : null; } catch (e) { console.warn('metaImg', e); return null; }
+  try { const f = z.file(path); if (!f) return null; const u = await f.async('uint8array'); const m = metaParse(u); if (!m) return null; const cv = metaRender(m, 2600); if (!cv) return null; const b = await new Promise(r => cv.toBlob(r, 'image/png')); return b ? await readImg(new File([b], 'i.png', { type: 'image/png' }), 2600, true) : null; } catch (e) { console.warn('metaImg', e); return null; }
 }
 async function metaTexts(z, path) { const cache = metaTexts.c || (metaTexts.c = {}); if (cache[path]) return cache[path]; try { const f = z.file(path); if (!f) return null; const m = metaParse(await f.async('uint8array')); cache[path] = m && m.texts.length ? m : null; return cache[path]; } catch (e) { return null; } }
