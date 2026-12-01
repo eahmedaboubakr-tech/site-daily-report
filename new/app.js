@@ -771,7 +771,7 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!confirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
-window.RB_VER = 'N1';
+window.RB_VER = 'N2';
 function organizePages(only, silent) {
   const items = only || (S.pages || []).concat((S.blocks || []).filter(b => b.type === 'photos')); let n = 0;
   items.forEach(it => { const ph = (it.photos || []).filter(Boolean); if (!ph.length || it.paras) return; const land = ph.filter(c => { try { const d = dimsOf(c); return d.w >= d.h; } catch (e) { return true; } }).length; const pl = plOf(it); pl.frame = land * 2 >= ph.length ? 'l' : 'p'; pl.fit = 'cover'; pl.per = 0; it.scale = Math.max(it.scale || 100, 100); n++; });
@@ -1754,7 +1754,7 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
   const embFiles = only ? [] : []; for (const p of pages) for (const ep of (p.emb || [])) { const f = z.file(ep); if (f && !embFiles.some(x => x.p === ep)) embFiles.push({ p: ep, f }); }
   for (const ef of embFiles.slice(0, 3)) { try { const bl = await ef.f.async('blob'); const cnt = () => ['staff', 'labor', 'equip'].reduce((a, k) => a + ((S.manpower[k] || []).length), 0), n0 = cnt(), fl = new File([bl], 'embedded.xlsx'); await importFile('sheet', fl); if (cnt() === n0 || (S.manpower.staff || []).length + (S.manpower.equip || []).length === 0 && cnt() === n0) await openMapper(fl, 'labor'); rep.tables.push('Excel مدمج داخل الملف (' + ef.p.split('/').pop() + ')'); } catch (e) { console.warn(e); } }
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
-  say((rep.check ? '⚠ تم استرجاع العمالة والكادر والمعدات تلقائياً من أشكال الصفحات. راجع الأسماء والأعداد في القوائم قبل الاعتماد.\n' : '') + (rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + ((rep.perSlide || []).length ? '\n\nصفحات أُعيد بناؤها كما هي:\n' + rep.perSlide.join('\n') : '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err', ['تنزيل سجل الاستيراد (.txt)', downloadImportLog]);
+  { const n = rep.pages + rep.tables.length; say(n ? '✔ تم استيراد ' + n + ' صفحة و ' + rep.photos + ' صورة' + (rep.skipped.length ? '\n⚠ لم يُستورد ' + rep.skipped.length + ' (التفاصيل في السجل)' : '') : '⚠ لم أجد محتوى قابلاً للاستيراد في هذا الملف', n ? 'ok' : 'err', ['تنزيل سجل الاستيراد (.txt)', downloadImportLog]); }
 }
 
 function downloadMapLog() {
@@ -1770,7 +1770,7 @@ function downloadImportLog() {
   L.push('سجل الاستيراد - تطبيق التقرير اليومي');
   L.push('الملف: ' + (rep.file || '') + '    التاريخ: ' + new Date().toLocaleString('ar-EG'));
   L.push('========================================');
-  L.push('الملخص: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة');
+  L.push('الملخص: ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة');
   if (rep.cover) L.push('الغلاف: تم (عنوان/مشروع/تاريخ/شعارات)');
   (rep.perSlide || []).forEach(x => L.push(x));
   if (rep.tables.length) { L.push('----------------------------------------'); L.push('الجداول المستوردة:'); rep.tables.forEach(t => L.push('  - ' + t)); }
