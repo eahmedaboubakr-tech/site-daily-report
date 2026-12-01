@@ -73,7 +73,7 @@ function moveGrp(i, d) { const o = grpOrder(), v = o.filter(k => !isOff(k)), j =
 const dispOrder = () => { const o = grpOrder(); return o.filter(k => !isOff(k)).concat(o.filter(k => isOff(k))); };
 function delGrp(k) { const bi = (S.blocks || []).findIndex(x => 'b:' + x.id === k); if (bi >= 0) delBlock(bi); }
 const qtyRows = () => (S.qty || []).filter(r => ['item', 'unit', 'qty', 'total'].some(k => String(r[k] == null ? '' : r[k]).trim() !== ''));
-const blank = () => ({ settings: { project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [], blocks: [] });
+const blank = () => ({ settings: { noCover: true, noEnd: true, toc: { on: false }, project: '', title: 'التقرير اليومي', date: todayStr(), logos: [], hero: '', logoScale: [100, 100, 100, 100], fontScale: 100, heroScale: 100, sheet: { scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 } }, manpower: { rows: [], image: '', staff: [], labor: [], equip: [] }, qty: [], supplies: [], works: [], pages: [], blocks: [] });
 let S = blank();
 const normalize = () => { S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings); S.manpower = Object.assign(blank().manpower, S.manpower); S.qty = S.qty || []; S.pages = S.pages || []; S.blocks = S.blocks || []; S.manpower.image = ''; S.settings.sheet = Object.assign({ scale: 100, dx: 0, dy: 0, wItem: 100, wContr: 100, wPlace: 100, rowH: 100 }, S.settings.sheet); if (!S.settings.mpMerged) { S.settings.mpMerged = true; const mr = S.manpower.rows || []; if (mr.length) { const st = S.manpower.staff = S.manpower.staff || [], ex = new Set(st.map(x => String(x.role || '').trim())); mr.forEach(r => { const role = String(r.role || '').trim(), c = String(r.count == null ? '' : r.count).trim(); if (role && c !== '' && !ex.has(role)) { st.push({ role: role + (String(r.company || '').trim() ? ' (' + String(r.company).trim() + ')' : ''), count: c }); ex.add(role); } }); } } };
 const openSet = new Set(['sp', 's1']);
@@ -445,8 +445,8 @@ function tocEntries(shift) { const P = window.GPAGES || {}; return grpOrder().fi
 function tocSlide(entries) { const s = { els: [] }, W2 = pgW(), top = isLand() ? 190 : 250, avail = pgH() - top - 90, rh = Math.max(34, Math.min(74, Math.floor(avail / Math.max(1, entries.length)))), fs = Math.max(16, Math.round(rh * 0.42)); s.els.push(T(20, isLand() ? 112 : 150, W2 - 40, 80, TT('toc', 'فهرس التقرير'), { size: 46, bold: true, bind: 'settings.titles.toc' })); entries.forEach((e, i) => { const y = top + i * rh; if (i % 2 === 0) s.els.push(R(40, y, W2 - 80, rh - 6, { fill: COL.grey, r: 10 })); s.els.push(R(W2 - 40 - 12 - 8, y + (rh - 6) / 2 - 4, 8, 8, { fill: COL.sand, r: 4 })); { const nm = String(e[0] || ''), nm2 = nm.length > 70 ? nm.slice(0, 67) + '…' : nm; s.els.push(T(70, y, W2 - 190, rh - 6, nm2, { size: nm2.length > 48 ? Math.max(12, Math.round(fs * 0.62)) : fs, bold: true, align: 'right' })); } s.els.push(T(54, y, 110, rh - 6, String(e[1]), { size: fs, bold: true, color: '#8a7a64', align: 'left' })); }); headerEls(s); return s; }
 function buildSlides() {
   const out = buildSlides0().map(applyMargins); const ft = ftS();
-  if (tocS().on && out.length > 1) { const P = window.GPAGES || {}, sh = {}; Object.keys(P).forEach(k => { sh[k] = [P[k][0] + 1, P[k][1]]; }); window.GPAGES = sh; out.splice(1, 0, applyMargins(tocSlide(tocEntries(0)))); }
-  if (ft.on) { out.forEach((sl, i) => { if (i === 0) return; const W = pgW(), H = pgH(), name = slideName(sl); if (pnOn()) sl.els.push(T(24, H - 46, 220, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false, align: 'left' })); const tx = ftText(ft.right, name); if (tx) sl.els.push(T(W - 24 - W * 0.62, H - 46, W * 0.62, 34, tx, { size: 20, color: '#666', bold: false, align: 'right' })); }); return out; }
+  if (tocS().on && out.length > (S.settings.noCover ? 0 : 1)) { const P = window.GPAGES || {}, sh = {}; Object.keys(P).forEach(k => { sh[k] = [P[k][0] + 1, P[k][1]]; }); window.GPAGES = sh; out.splice(S.settings.noCover ? 0 : 1, 0, applyMargins(Object.assign(tocSlide(tocEntries(0)), { tocPg: true }))); }
+  if (ft.on) { out.forEach((sl, i) => { if (sl.cover) return; const W = pgW(), H = pgH(), name = slideName(sl); if (pnOn()) sl.els.push(T(24, H - 46, 220, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false, align: 'left' })); const tx = ftText(ft.right, name); if (tx) sl.els.push(T(W - 24 - W * 0.62, H - 46, W * 0.62, 34, tx, { size: 20, color: '#666', bold: false, align: 'right' })); }); return out; }
   if (!pnOn()) return out;
   out.forEach((sl, i) => { sl.els.push(T(pgW() / 2 - 80, pgH() - 46, 160, 34, 'صفحة ' + (i + 1) + ' من ' + out.length, { size: 20, color: '#666', bold: false })); });
   return out;
@@ -480,7 +480,7 @@ function buildSlidesP() {
     s.els.push(T(40, 405, W - 80, 70, fmtDate(st.date), { size: 36, bold: true, color: '#555' }));
     (st.coverLines || []).filter(l => l.k || l.v).forEach((ln, li) => { const t = ((ln.k || '') + (ln.k && ln.v ? ': ' : '') + (ln.v || '')).trim(); if (t) s.els.push(T(40, 478 + li * 52, W - 80, 50, t, { size: 28, bold: true, color: '#555' })); });
     if (st.hero) { const hh = Math.max(200, Math.min(890, Hc() - 570)), he = scaleEl(isLand() ? I(40, 510 * W / Hc(), pgW() - 80, Math.max(200, pgH() - 510 * W / Hc() - 110), st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18 * W / Hc(), shadow: true, fin: true }) : I(40, 510, W - 80, hh, st.hero, { fit: st.heroFit === 'contain' ? 'contain' : 'cover', r: 18, shadow: true }), st.heroScale); he.x += (st.heroDx || 0) / 100 * he.w; he.y += (st.heroDy || 0) / 100 * he.h; const ex = (st.coverLines || []).filter(l => l.k || l.v).length * 52; if (ex) { he.y += ex; he.h = Math.max(120, he.h - ex); } s.els.push(he); }
-    headerEls(s); out.push(s); }
+    headerEls(s); if (!st.noCover) out.push(s); }
   const GM = {}; GM.mp = out.length;
   // manpower
   const mp = S.manpower;
@@ -598,7 +598,7 @@ function buildSlidesP() {
     if (st.project) s.els.push(T(40, 720, W - 80, 90, st.project, { size: 34, bold: true, color: '#555' }));
     (st.endLines || []).forEach((ln, li) => { const t = ((ln.k || '') + (ln.k && ln.v ? ': ' : '') + (ln.v || '')).trim(); if (t) s.els.push(T(40, 815 + li * 50, W - 80, 48, t, { size: 28, bold: true, color: '#444' })); });
     s.els.push(T(40, 860 + Math.max(0, (st.endLines || []).filter(l => (l.k || l.v)).length) * 50, W - 80, 160, (S.settings.thanks || 'شكراً لكم'), { size: 90, bold: true, color: '#8a7a64', bind: 'settings.thanks' }));
-    headerEls(s); out.push(s); }
+    s.endPg = true; headerEls(s); if (!st.noEnd) out.push(s); }
   return reorderGroups(out, GM);
 }
 
@@ -619,7 +619,7 @@ function renderPreview() {
   clearTimeout(prevT); prevT = setTimeout(() => {
     const pv = document.getElementById('preview'), keep = pv.scrollTop; pv.innerHTML = '';
     const slides = buildSlides();
-    const names = slides.map((sl,i) => i === 0 ? 'الغلاف' : i === slides.length-1 ? 'الخاتمة' : tocS().on && i === 1 ? 'فهرس التقرير' : (slideName(sl) || 'صفحة إضافية'));
+    const names = slides.map((sl,i) => sl.cover ? 'الغلاف' : sl.endPg ? 'الخاتمة' : sl.tocPg ? 'فهرس التقرير' : (slideName(sl) || 'صفحة إضافية'));
     const nav = document.createElement('nav'); nav.className = 'pageNav'; nav.setAttribute('aria-label','صفحات التقرير');
     const label = document.createElement('b'); label.textContent = 'صفحات التقرير (' + slides.length + ')'; nav.appendChild(label);
     const list = document.createElement('div'); list.className = 'pageLinks'; nav.appendChild(list); pv.appendChild(nav);
@@ -807,7 +807,8 @@ function renderEditor() {
   const tmBox = `<div class="card"><b>💾 الإعدادات الافتراضية</b><p class="hint">يشمل: الورقة والهوامش، الشعارات والعلامة المائية، العناوين والأسماء، الترتيب والإخفاء، التذييل، الفهرس، وهيكل الأقسام الإضافية (بدون بياناتك). التقارير الجديدة تبدأ بها. الحفظ تلقائي لتقريرك الحالي، وهذا الزر لحفظ الإعدادات كقالب.</p><div class="row"><button onclick="tmplSave()">حفظ الإعدادات كافتراضية</button><button class="dark" onclick="tmplUse()">تطبيق المحفوظة</button><button class="dark" onclick="tmplExport()">تصدير ملف الإعدادات</button><button class="dark" onclick="document.getElementById('tmplF').click()">استيراد ملف إعدادات</button><button class="red" onclick="tmplReset()">إرجاع لإعدادات المصنع</button></div><input id="tmplF" type="file" accept=".json" hidden onchange="tmplImport(this.files[0]);this.value=''"></div>`;
   const ftBox = `<div class="card"><b>🦶 تذييل الصفحة (اختياري)</b><label><input type="checkbox" ${ftS().on ? 'checked' : ''} onchange="setFt('on',this.checked)"> إظهار تذييل: رقم الصفحة على اليسار وبيانات التقرير على اليمين</label><label>النص على اليمين</label><input value="${esc(ftS().right)}" oninput="S.settings.footer=Object.assign(ftS(),{right:this.value});save();renderPreview()"><p class="hint">يمكنك استخدام: {project} اسم المشروع، {date} التاريخ، {title} عنوان التقرير، {page_name} اسم الصفحة الحالية. رقم الصفحة يظهر يساراً إذا كان خيار أرقام الصفحات مفعّلاً. في Word يظهر التذييل نفسه لكن بدون اسم الصفحة. الغلاف بدون تذييل.</p></div>`;
   const lbBox = `<div class="card"><b>✏️ عناوين شيت العمالة والكادر والمعدات (العناوين والأعمدة والإجماليات)</b>${LB_KEYS.map(k => `<label>${esc(k)}</label><input value="${esc((st.labels || {})[k] || '')}" placeholder="${esc(k)}" oninput="setLB(this.dataset.k,this.value)" data-k="${esc(k)}">`).join('')}<p class="hint">اكتب الاسم الذي تريده، أو اتركه فارغاً للاسم الافتراضي. يطبق على المعاينة وPDF وPowerPoint وWord. في عرض الشيت الأصلي (Excel) عدّل الخلايا مباشرة.</p></div>`;
-  const tocBox = `<div class="card"><b>📑 فهرس التقرير (صفحة بعد الغلاف)</b><label><input type="checkbox" ${tocS().on ? 'checked' : ''} onchange="S.settings.toc=Object.assign(tocS(),{on:this.checked});save();renderAll()"> إضافة صفحة فهرس تظهر فيها أسماء الأقسام وأرقام صفحاتها</label><p class="hint">الفهرس يتحدث تلقائياً عند الترتيب أو الإخفاء أو تغيير الأسماء أو إضافة أقسام. اسم الفهرس يتغير من خانة \"عناوين الصفحات\". في Word يظهر الفهرس بأسماء الأقسام بالترتيب بدون أرقام الصفحات.</p></div>`;
+  const showBox = `<div class="card"><b>الصفحات الثابتة</b><label><input type="checkbox" ${S.settings.noCover ? '' : 'checked'} onchange="S.settings.noCover=!this.checked;save();renderAll()"> الغلاف</label><label><input type="checkbox" ${tocS().on ? 'checked' : ''} onchange="S.settings.toc=Object.assign(tocS(),{on:this.checked});save();renderAll()"> الفهرس</label><label><input type="checkbox" ${S.settings.noEnd ? '' : 'checked'} onchange="S.settings.noEnd=!this.checked;save();renderAll()"> صفحة الختام</label></div>`;
+  const tocBox = showBox + `<div class="card"><b>📑 فهرس التقرير (صفحة بعد الغلاف)</b><label><input type="checkbox" ${tocS().on ? 'checked' : ''} onchange="S.settings.toc=Object.assign(tocS(),{on:this.checked});save();renderAll()"> إضافة صفحة فهرس تظهر فيها أسماء الأقسام وأرقام صفحاتها</label><p class="hint">الفهرس يتحدث تلقائياً عند الترتيب أو الإخفاء أو تغيير الأسماء أو إضافة أقسام. اسم الفهرس يتغير من خانة \"عناوين الصفحات\". في Word يظهر الفهرس بأسماء الأقسام بالترتيب بدون أرقام الصفحات.</p></div>`;
   const lgBox = `<div class="card" style="border:2px solid #b8a58c"><b>🏷️ الشعارات وتنسيقها والعلامة المائية</b>
    <label>الشعارات (بدون حد، تترتب تلقائياً في شريط أعلى الصفحة، ويمكنك رفع علامة مائية منفصلة أدناه)</label>${logos}
    <label><input type="checkbox" ${st.logoFill !== false ? 'checked' : ''} onchange="upd('settings.logoFill',this.checked);renderAll()"> ملء الشعارات تلقائياً (توزيع متساوٍ على كامل عرض الشريط، وبدونه تظهر أشرطة تحكم في حجم كل شعار)</label>
@@ -1579,8 +1580,10 @@ function shapeTable(p) {
   return { kind, rows: out };
 }
 /* ---------- per-page import: pick sheet, pick part, choose page, copy or link ---------- */
+function impOptsDlg() { return new Promise(res => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:20000;display:flex;align-items:center;justify-content:center;direction:rtl'; d.innerHTML = '<div style="background:#fff;border-radius:12px;padding:18px 22px;min-width:280px;font-size:14px"><b>استيراد الملف</b><p style="margin:8px 0">إضافة صفحات اختيارية مع الاستيراد (الافتراضي: لا شيء):</p><label style="display:block;margin:4px 0"><input type="checkbox" id="io_c"> الغلاف</label><label style="display:block;margin:4px 0"><input type="checkbox" id="io_t"> الفهرس</label><label style="display:block;margin:4px 0"><input type="checkbox" id="io_e"> صفحة الختام</label><div style="margin-top:12px;display:flex;gap:8px"><button id="io_ok" style="background:#2e7d4f;color:#fff;border:0;border-radius:6px;padding:6px 16px">استيراد</button><button id="io_no" style="border:1px solid #bbb;border-radius:6px;padding:6px 16px;background:#fff">إلغاء</button></div></div>'; document.body.appendChild(d); const q = id => d.querySelector('#' + id); q('io_ok').onclick = () => { const o = { cover: q('io_c').checked, toc: q('io_t').checked, end: q('io_e').checked }; d.remove(); res(o); }; q('io_no').onclick = () => { d.remove(); res(null); }; }); }
 async function importOffice(file, only) {
   if (!file) return say('لم يتم اختيار ملف', 'err');
+  if (!only) { const oo = await impOptsDlg(); if (!oo) return; window.__impOpts = oo; }
   const snap = only ? JSON.stringify({ mp: S.manpower, qty: S.qty || [], works: S.works, sup: S.supplies, pages: S.pages || [], set: S.settings }) : null; say('جاري تحميل مكتبة القراءة ...'); if (!(await ensureLib('JSZip'))) return say('تعذر تحميل مكتبة قراءة الملفات. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
   const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return say('الملف "' + file.name + '" ليس .pptx أو .docx. الصيغ القديمة .ppt و .doc غير مدعومة (احفظه من PowerPoint أو Word بصيغة pptx أو docx).', 'err');
   say('جاري قراءة الملف ' + file.name + ' ...');
@@ -1693,6 +1696,7 @@ function downloadMapLog() {
 }
 function downloadImportLog() {
   const rep = window.__impRep; if (!rep) return toast('لا يوجد سجل استيراد بعد');
+  { const oo = window.__impOpts; if (oo && !only) { st.noCover = !oo.cover; st.noEnd = !oo.end; st.toc = Object.assign(tocS(), { on: oo.toc }); } window.__impOpts = null; }
   const L = [];
   L.push('سجل الاستيراد - تطبيق التقرير اليومي');
   L.push('الملف: ' + (rep.file || '') + '    التاريخ: ' + new Date().toLocaleString('ar-EG'));
