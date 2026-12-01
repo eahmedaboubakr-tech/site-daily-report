@@ -366,6 +366,9 @@ function ctxPageMenu(ev, i) {
   if (k === 'cover') {
     items.push(['🖼️ تغيير صورة الغلاف', () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.onchange = () => setImg('settings.hero', f.files[0]); f.click(); }]);
   }
+  if (k === 'cover') items.push(['🗑️ حذف الغلاف', () => { S.settings.noCover = true; save(); renderAll(); toast('تم حذف الغلاف (يمكن إعادته من الصفحات الثابتة)'); }]);
+  if (k === 'toc') items.push(['🗑️ حذف الفهرس', () => { S.settings.toc = Object.assign(tocS(), { on: false }); save(); renderAll(); toast('تم حذف الفهرس'); }]);
+  if (k === 'end') items.push(['🗑️ حذف صفحة الختام', () => { S.settings.noEnd = true; save(); renderAll(); toast('تم حذف صفحة الختام'); }]);
   if (k && k !== 'cover' && k !== 'toc' && k !== 'end') {
     items.push(['✏️ تغيير اسم القسم', () => renameGrp(k)]);
     items.push([isOff(k) ? '👁️ إظهار في التقرير' : '🚫 إخفاء من التقرير', () => setInc(k, isOff(k))]);
