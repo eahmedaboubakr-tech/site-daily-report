@@ -771,7 +771,7 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!confirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
-window.RB_VER = 'N4';
+window.RB_VER = 'N5';
 function organizePages(only, silent) {
   if (!only) { try { relayoutAll(); } catch (e) { } }
   const items = only || (S.pages || []).concat((S.blocks || []).filter(b => b.type === 'photos')); let n = 0;
@@ -1641,7 +1641,7 @@ async function importOffice(file, only) {
   const snap = only ? JSON.stringify({ mp: S.manpower, qty: S.qty || [], works: S.works, sup: S.supplies, pages: S.pages || [], set: S.settings }) : null; say('جاري تحميل مكتبة القراءة ...'); if (!(await ensureLib('JSZip'))) return say('تعذر تحميل مكتبة قراءة الملفات. تأكد من الاتصال بالإنترنت (أو أن المواقع cdn.jsdelivr.net و unpkg.com غير محجوبة) ثم أعد المحاولة.', 'err');
   const isP = /\.pptx$/i.test(file.name), isD = /\.docx$/i.test(file.name); if (!isP && !isD) return say('الملف "' + file.name + '" ليس .pptx أو .docx. الصيغ القديمة .ppt و .doc غير مدعومة (احفظه من PowerPoint أو Word بصيغة pptx أو docx).', 'err');
   say('جاري قراءة الملف ' + file.name + ' ...');
-  let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); } catch (e) { console.warn(e); return say('تعذر قراءة الملف (قد يكون تالفاً أو ليس بصيغة pptx/docx حديثة): ' + (e && e.message || e), 'err'); }
+  let z, pages; try { z = await JSZip.loadAsync(await file.arrayBuffer()); pages = isP ? await pptxPages(z) : await docxPages(z); if (isP && !only && ((S.blocks || []).length + (S.pages || []).length) < 1) { const px = await z.file('ppt/presentation.xml').async('string'), m = /<p:sldSz[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(px); if (m) { const cx = +m[1], cy = +m[2]; S.settings.orient = cx > cy ? 'l' : 'p'; } } } catch (e) { console.warn(e); return say('تعذر قراءة الملف (قد يكون تالفاً أو ليس بصيغة pptx/docx حديثة): ' + (e && e.message || e), 'err'); }
   const rep = { cover: false, works: 0, supplies: 0, pages: 0, tables: [], skipped: [], photos: 0, log: [], file: file.name || '' };
   const LG = s => rep.log.push(s);
   let curSlide = 0; const works = [], supplies = [], extra = [], st = S.settings; const mp = S.manpower; const SHT = {};
@@ -1805,7 +1805,7 @@ function cvEls(b) {
   });
   return els;
 }
-function cvSlide(b) { const s = { els: cvEls(b), cv: b.id }; headerEls(s); return s; }
+function cvSlide(b) { const s = { els: cvEls(b).map(e => (e.fin = true, e)), cv: b.id }; headerEls(s); return s; }
 function cvLoadImg(src) { return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
 async function cvPng(b) {
   const A = CVA(), c = document.createElement('canvas'); c.width = Math.round(A.w); c.height = Math.round(A.h); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
