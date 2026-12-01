@@ -131,15 +131,18 @@ function fmtDate(s) {
 }
 function readImg(file, max, png) {
   return new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onload = () => { const im = new Image(); im.onload = () => {
-      const k = Math.min(1, max / Math.max(im.width, im.height));
-      const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      const x = c.getContext('2d'); if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
-      x.drawImage(im, 0, 0, c.width, c.height);
-      res(png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.8));
-    }; im.onerror = rej; im.src = fr.result; };
-    fr.onerror = rej; fr.readAsDataURL(file);
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      try {
+        const k = Math.min(1, max / Math.max(im.naturalWidth || im.width, im.naturalHeight || im.height));
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round((im.naturalWidth || im.width) * k)); c.height = Math.max(1, Math.round((im.naturalHeight || im.height) * k));
+        const x = c.getContext('2d'); if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+        x.drawImage(im, 0, 0, c.width, c.height);
+        const out = png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.8);
+        c.width = c.height = 0; im.src = ''; URL.revokeObjectURL(u); res(out);
+      } catch (e) { URL.revokeObjectURL(u); rej(e); }
+    };
+    im.onerror = e => { URL.revokeObjectURL(u); rej(e); }; im.src = u;
   });
 }
 const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
@@ -1618,17 +1621,34 @@ async function importOffice(file, only) {
   const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
   const fbBlocks = []; rep.perSlide = [];
   const fallbackPage = async (p, i, why) => {
-    const objs = []; let n = 0;
-    const lines = (p.shapes || []).filter(s => s.g || s.ps.length); const H = 1400;
-    for (const s of lines) { const g = s.g || { x: 0.05, y: 0.05 + 0.08 * n, w: 0.9, h: 0.07 }; const o = cvNew('text', 0); const sz = Math.max(16, Math.min(44, Math.round(g.h * H / Math.max(1, s.ps.length) / 1.5))); Object.assign(o, { x: Math.max(0, g.x), y: Math.max(0, g.y), w: Math.min(1, g.w), h: Math.min(1, g.h), text: s.ps.join('\n'), size: sz, align: 'right' }); objs.push(o); n++; }
-    for (const t of (p.tables || [])) { const g = t.g || { x: 0.03, y: 0.2, w: 0.94, h: 0.4 }; const o = cvNew('table', 0); Object.assign(o, { x: g.x, y: g.y, w: g.w, h: g.h, rows: t.rows.length ? t.rows : [['']], size: 22 }); objs.push(o); }
-    const pics = (p.pics || []).filter(q => !isWm(q) && !(q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5)); let got = 0, lost = 0;
-    for (const q of pics) { const im = await impBlobImg(z, q.path); if (im) { const g = q.g || { x: 0.1, y: 0.2, w: 0.8, h: 0.5 }; const o = cvNew('photo', 0); Object.assign(o, { x: g.x, y: g.y, w: g.w, h: g.h, img: im, fit: 'contain', r: 0 }); objs.push(o); got++; } else lost++; }
+    const objs = []; const PW = pgW(), PH = pgH(), px = v => v / PH; const lines = (p.shapes || []).filter(s => s.ps && s.ps.length);
+    lines.sort((m, k) => ((m.g ? m.g.y : 0.5) - (k.g ? k.g.y : 0.5)) || ((k.g ? k.g.x : 0) - (m.g ? m.g.x : 0)));
+    const seen = new Set(), paras = []; lines.forEach(s => s.ps.forEach(t => { t = String(t || '').trim(); if (t && !seen.has(t)) { seen.add(t); paras.push(t); } }));
+    const pics = (p.pics || []).filter(q => !isWm(q) && !rep3(q) && !(q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5)); let got = 0, lost = 0;
+    const imgs = []; for (const q of pics) { const im = await impBlobImg(z, q.path); if (im) { imgs.push(im); got++; } else lost++; }
+    const tabs = (p.tables || []).filter(t => t.rows && t.rows.length);
+    let y = 0; const GAP = 0.012;
+    // title: first line
+    const title = paras.length ? paras.shift() : ''; if (title) { const o = cvNew('text', 0); Object.assign(o, { x: 0.02, y: 0.005, w: 0.96, h: 0.07, size: fitSize(title, PW * 0.94, PH * 0.07, 44, 20), bold: true, align: 'center', text: title }); objs.push(o); y = 0.085; }
+    const rest = 0.975 - y;
+    // text block
+    if (paras.length) {
+      const txt = paras.join('\n'); let share = (imgs.length || tabs.length) ? 0.45 : 0.85; const need = (() => { let s = 26; const cpl = Math.max(4, Math.floor(PW * 0.9 / (s * 0.56))); const ln = paras.reduce((n, t) => n + Math.max(1, Math.ceil(t.length / cpl)), 0); return (ln * s * 1.4 + 40) / PH; })();
+      const h = Math.min(share * rest, Math.max(0.06, need)); const o = cvNew('text', 0);
+      Object.assign(o, { x: 0.04, y, w: 0.92, h, size: fitSize(txt, PW * 0.9, PH * h - 20, 28, 12), text: txt, align: 'right', fill: '#f3efe6' }); objs.push(o); y += h + GAP;
+    }
+    // tables
+    if (tabs.length) { const avail = Math.min(0.45, (0.975 - y) * (imgs.length ? 0.55 : 0.95)); const each = avail / tabs.length; for (const t of tabs) { const rows = t.rows; const h = Math.min(each, 0.012 + rows.length * 0.034); const o = cvNew('table', 0); Object.assign(o, { x: 0.03, y, w: 0.94, h, rows, size: 20 }); objs.push(o); y += h + GAP; } }
+    // pictures: grid in remaining space
+    if (imgs.length) {
+      const n2 = imgs.length, cols = n2 <= 1 ? 1 : n2 <= 4 ? 2 : n2 <= 9 ? 3 : 4, rws = Math.ceil(n2 / cols), areaH = Math.max(0.15, 0.975 - y), cw = (0.94 - GAP * (cols - 1)) / cols, ch = (areaH - GAP * (rws - 1)) / rws;
+      imgs.forEach((im, k) => { const o = cvNew('photo', 0); Object.assign(o, { x: 0.03 + (k % cols) * (cw + GAP), y: y + Math.floor(k / cols) * (ch + GAP), w: cw, h: ch, img: im, fit: 'contain', r: 0 }); objs.push(o); });
+    }
     if (!objs.length) { rep.perSlide.push('صفحة ' + (i + 1) + ': فارغة في الملف الأصلي (لا نص ولا صور مدعومة)'); return false; }
-    const id = 'b' + Date.now().toString(36) + i; const first = (lines[0] && lines[0].ps[0]) || '';
+    const id = 'b' + Date.now().toString(36) + i; const first = title || (lines[0] && lines[0].ps[0]) || '';
     fbBlocks.push({ id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs });
     rep.pages++; rep.photos += got;
-    rep.perSlide.push('صفحة ' + (i + 1) + ': تم استيرادها كصفحة حرة بنفس مواضع العناصر (' + lines.length + ' نص، ' + (p.tables || []).length + ' جدول، ' + got + ' صورة' + (lost ? '، ' + lost + ' صورة بصيغة غير مدعومة (EMF/WMF) لم تظهر' : '') + ')' + (why ? ' - ' + why : ''));
+    rep.perSlide.push('صفحة ' + (i + 1) + ': تم استيرادها كصفحة حرة منسقة (عنوان ثم نص ثم جدول ثم صور بدون تداخل) (' + lines.length + ' نص، ' + (p.tables || []).length + ' جدول، ' + got + ' صورة' + (lost ? '، ' + lost + ' صورة بصيغة غير مدعومة (EMF/WMF) لم تظهر' : '') + ')' + (why ? ' - ' + why : ''));
     return true;
   };
   for (let i = 0; i < pages.length; i++) {
