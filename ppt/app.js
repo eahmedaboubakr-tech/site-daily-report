@@ -4,6 +4,22 @@ const W = 1080, H = 1440;
 const CATS = ['الأعمال المعمارية', 'الأعمال الإنشائية', 'الأعمال الميكانيكية', 'الأعمال الكهربائية', 'أعمال اللاندسكيب', 'أعمال القبو', 'أعمال الواجهات'];
 const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'مراقب جودة', 'نجار', 'حداد', 'بنّاء', 'عامل لياسة', 'دهان', 'عامل بلاط', 'كهربائي', 'سباك', 'عامل'];
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
+const BASE_COL = Object.assign({}, COL);
+const RPT_TPLS = [
+  { id: 'classic', name: 'كلاسيك بيج', col: { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' }, bar: '#2b2b2b', barOn: true },
+  { id: 'blue', name: 'أزرق رسمي', col: { dark: '#12355b', sand: '#2a6fb0', light: '#d6e4f3', grey: '#eef4fa', line: '#4b7aa8' }, bar: '#12355b', barOn: true },
+  { id: 'green', name: 'أخضر هندسي', col: { dark: '#1f4d3a', sand: '#4f9a77', light: '#d8eadf', grey: '#eff7f2', line: '#5c8f77' }, bar: '#1f4d3a', barOn: true },
+  { id: 'orange', name: 'برتقالي إنشائي', col: { dark: '#3b2a1a', sand: '#d9822b', light: '#f3dfc8', grey: '#fbf3ea', line: '#b0782f' }, bar: '#3b2a1a', barOn: true },
+  { id: 'mono', name: 'رمادي أنيق', col: { dark: '#202124', sand: '#6b7280', light: '#e5e7eb', grey: '#f4f5f7', line: '#9aa0a6' }, bar: '#202124', barOn: true },
+  { id: 'light', name: 'أبيض بسيط', col: { dark: '#333333', sand: '#8a8f98', light: '#ececec', grey: '#f7f7f7', line: '#bdbdbd' }, bar: '#ffffff', barOn: false }
+];
+const userTpls = () => { try { return JSON.parse(localStorage.getItem('rb_utpl') || '[]'); } catch (e) { return []; } };
+const allTpls = () => RPT_TPLS.concat(userTpls());
+function applyTplCol() { const t = allTpls().find(x => x.id === (S.settings || {}).tplId); Object.assign(COL, BASE_COL, t ? t.col : {}); }
+function tplApply(id) { const t = allTpls().find(x => x.id === id); if (!t) return; S.settings.tplId = id; const h = hdrS(); h.bar.c = t.bar; h.bar.on = t.barOn !== false; save(); renderAll(); toast('تم تطبيق قالب «' + t.name + '» على كل الصفحات'); }
+function tplSaveCurrent() { const nm = (prompt('اسم القالب الجديد (يحفظ ألوان الصفحات والشريط الحالية):') || '').trim(); if (!nm) return; const h = hdrS(); const l = userTpls(); l.push({ id: 'u' + Date.now().toString(36), name: nm.slice(0, 24), col: Object.assign({}, COL), bar: h.bar.c, barOn: h.bar.on !== false, user: true }); try { localStorage.setItem('rb_utpl', JSON.stringify(l)); } catch (e) { return toast('تعذر حفظ القالب'); } if (window.buildTplRow) buildTplRow(); toast('تم حفظ القالب «' + nm + '»'); }
+function tplDelete(id) { const l = userTpls().filter(x => x.id !== id); localStorage.setItem('rb_utpl', JSON.stringify(l)); if (window.buildTplRow) buildTplRow(); }
+const fitSize = (text, w, h, max, min) => { const t = String(text || ''); const paras = t.split('\n'); for (let s = max; s >= min; s--) { const cpl = Math.max(4, Math.floor(w / (s * 0.56))); const lines = paras.reduce((n, p) => n + Math.max(1, Math.ceil(p.length / cpl)), 0); if (lines * s * 1.35 <= h) return s; } return min; };
 
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const GKEYS = ['mp', 'qty', 'sup', 'works', 'pages'];
@@ -471,6 +487,7 @@ function buildSlides0() {
   });
 }
 function buildSlidesP() {
+  applyTplCol();
   const st = S.settings, out = [];
   // cover
   { const s = { els: [], cover: true };
@@ -572,9 +589,9 @@ function buildSlidesP() {
     for (let i = 0; i < Math.max(1, ph.length); i += PER(plOf(pg))) chunks.push(ph.slice(i, i + PER(plOf(pg))));
     chunks.forEach((chunk, ci) => {
       const s = { els: [] }; const hasText = ci === 0 && (pg.text || '').trim();
-      s.els.push(T(20, 150, W - 40, 80, pg.title || '', { size: 40, bold: true, bind: bindPath }));
+      s.els.push(T(20, 150, W - 40, 80, pg.title || '', { size: fitSize(pg.title, W - 60, 80, 40, 18), bold: true, bind: bindPath }));
       let ay = 245, ah = 1150;
-      if (hasText) { s.els.push(R(30, 245, 1020, 330, { fill: COL.grey, line: COL.line })); s.els.push(T(50, 255, 980, 310, pg.text, { size: 30, align: 'right', valign: 'top' })); ay = 595; ah = 800; }
+      if (hasText) { let bh = 330, ts = fitSize(pg.text, 980, bh - 20, 30, 14); if (ts <= 14) { bh = 640; ts = fitSize(pg.text, 980, bh - 20, 24, 11); } s.els.push(R(30, 245, 1020, bh, { fill: COL.grey, line: COL.line })); s.els.push(T(50, 255, 980, bh - 20, pg.text, { size: ts, align: 'right', valign: 'top' })); ay = 245 + bh + 20; ah = 1395 - ay; }
       if (chunk.length) { const n0 = s.els.length; photoGrid(s, chunk, ay, ah, plOf(pg)); scaleFrom(s, n0, pg.scale); }
       headerEls(s); out.push(s);
     });
