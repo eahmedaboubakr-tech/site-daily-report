@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مُنشئ التقرير اليومي للموقع</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo,Tahoma,Arial,sans-serif;background:#eceae6;color:#222}
+header.top{background:#2b2b2b;color:#fff;padding:12px 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:20}
+header.top h1{font-size:18px;margin:0;flex:1;min-width:180px}
+button,.btn{font-family:inherit;font-size:14px;border:0;border-radius:8px;padding:8px 14px;background:#b8a58c;color:#222;cursor:pointer;font-weight:600}
+button.dark{background:#444;color:#fff} button.red{background:#c0392b;color:#fff} button.sm{padding:4px 10px;font-size:13px}
+main{display:flex;flex-wrap:wrap;gap:16px;padding:16px;align-items:flex-start}
+#editor{flex:1 1 380px;max-width:560px;min-width:300px}
+#preview{flex:2 1 420px;min-width:300px;overflow:auto}
+details{background:#fff;border-radius:10px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
+summary{padding:12px 14px;font-weight:700;cursor:pointer;font-size:16px}
+.sec{padding:4px 14px 14px}
+label{display:block;font-size:13px;color:#555;margin:8px 0 3px}
+input[type=text],input[type=date],input[type=number],select,textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:6px;font-family:inherit;font-size:14px}
+.row{display:flex;gap:6px;align-items:center;margin-bottom:6px}.row>*{flex:1}.row>button{flex:0 0 auto}
+.card{border:1px solid #ddd;border-radius:8px;padding:8px 10px;margin:8px 0;background:#faf9f7}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.thumbs div{position:relative}.thumbs img{width:60px;height:60px;object-fit:cover;border-radius:6px;display:block}
+.thumbs .mv{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;background:#0007;border-radius:0 0 6px 6px}.thumbs .mv i{color:#fff;font-style:normal;font-size:11px;padding:1px 5px;cursor:pointer}
+.plbox{margin:6px 0;border:1px dashed #b8a58c;border-radius:8px;padding:4px 8px}.plbox summary{cursor:pointer;font-size:12px}
+.thumbs b{position:absolute;top:-6px;left:-6px;background:#c0392b;color:#fff;border-radius:50%;width:18px;height:18px;font-size:12px;line-height:18px;text-align:center;cursor:pointer}
+.hint{font-size:12px;color:#777;margin:4px 0}
+.slidewrap{margin:0 auto 18px;box-shadow:0 2px 10px #0004;background:#fff;position:relative;overflow:hidden}
+.slide{position:absolute;top:0;left:0;width:1080px;height:1440px;transform-origin:top left;background:#fff;overflow:hidden;direction:rtl}
+.slide .e{position:absolute;overflow:hidden}
+.slide .t{display:flex;line-height:1.25;white-space:pre-wrap;font-family:Cairo,Tahoma,Arial,sans-serif;direction:rtl}
+.cap{text-align:center;font-size:12px;color:#666;margin:-12px 0 14px}
+#toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:8px;display:none;z-index:50}
+
+/* compact two-pane layout */
+html,body{height:100%}
+body{font-size:13px;overflow:hidden}
+header.top{padding:6px 10px;gap:6px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;position:relative;height:46px;-webkit-overflow-scrolling:touch}
+header.top h1{font-size:14px;min-width:auto;flex:0 0 auto;margin-inline-end:8px}
+header.top button{padding:5px 9px;font-size:12px;flex:0 0 auto}
+header.top span{flex:0 0 auto}
+button,.btn{font-size:12px;padding:5px 10px;border-radius:6px}
+button.sm{padding:2px 8px;font-size:12px}
+main{display:flex;flex-wrap:nowrap;gap:10px;padding:8px;align-items:stretch;height:calc(100vh - 46px);height:calc(100dvh - 46px)}
+#editor{flex:0 0 400px;max-width:46%;min-width:290px;overflow-y:auto;padding-inline-end:4px;height:100%}
+#preview{flex:1 1 auto;min-width:0;overflow:auto;height:100%;padding:2px}
+details{margin-bottom:6px;border-radius:8px}
+summary{padding:7px 10px;font-size:13px}
+.sec{padding:2px 10px 8px}
+label{font-size:12px;margin:5px 0 2px}
+input[type=text],input[type=date],input[type=number],select,textarea{padding:4px 6px;font-size:12px;border-radius:5px}
+.row{gap:4px;margin-bottom:4px}
+.card{padding:5px 7px;margin:5px 0}
+input[type=range]{width:100%;height:16px;margin:0}
+.hint{font-size:11px;margin:2px 0}
+.thumbs img{width:44px;height:44px}
+.slidewrap{margin:0 auto 14px}
+#toast{bottom:8px;font-size:12px;padding:6px 12px}
+#pvtoggle{display:none}
+@media (max-width:820px){
+ main{flex-direction:column;gap:6px;padding:4px}
+ #preview{flex:0 0 40%;height:40%;order:1;border-bottom:3px solid #b8a58c;background:#eceae6}
+ #editor{flex:1 1 auto;max-width:100%;min-width:0;height:auto;order:2;width:100%}
+ main.pvhide #preview{display:none}
+ #pvtoggle{display:inline-block}
+ header.top h1{display:none}
+}
+@media print{
+ @page{size:15in 20in;margin:0}
+ html,body{height:auto!important;overflow:visible!important} main{height:auto!important} #preview{height:auto!important;overflow:visible!important;flex:none!important}
+ body{background:#fff} header.top,#editor,.cap,#toast{display:none!important}
+ main{display:block;padding:0} #preview{display:block}
+ .slidewrap{box-shadow:none;margin:0;width:1080px!important;height:1440px!important;page-break-after:always;break-after:page;overflow:hidden}
+ .slide{transform:none!important}
+ html{zoom:1.3333}
+}
+.fold{border:0;margin:6px 0}.foldsum{list-style:none;cursor:pointer;font-weight:700;background:#efe8dc;border-radius:8px;padding:9px 12px!important;font-size:14px!important;display:flex;justify-content:space-between;align-items:center}.foldsum::-webkit-details-marker{display:none}.foldsum::after{content:'▾';margin-inline-start:8px}.fold[open]>.foldsum::after{content:'▴'}#editor>details[open]>summary{position:sticky;top:0;z-index:6;background:#fff;border-bottom:1px solid #e3dccf}.fold[open]>.foldsum{position:sticky;top:46px;z-index:5}.pageNav{position:sticky;top:0;z-index:12;background:#f6f2e9;padding:9px;border:1px solid #c9bda8;border-radius:10px;margin-bottom:12px;color:#302d27}.pageNav>b{display:block;margin-bottom:6px}.pageLinks{display:flex;flex-wrap:wrap;gap:5px;max-height:132px;overflow:auto;padding-bottom:5px}.pageLinks button{white-space:nowrap;background:#fff;border:1px solid #c9bda8;color:#302d27;font-size:12px}.pageLinks button.active{background:#2b2b2b;color:white;border-color:#2b2b2b}.slidewrap{scroll-margin-top:110px}@media print{.pageNav,#sayBox,#toast{display:none!important}}
+#cloudPanel{width:min(90vw,700px);max-height:85vh;overflow:auto;border:1px solid #b8a58c;border-radius:12px;padding:20px;direction:rtl;font-family:Tahoma,Arial}#cloudPanel button{margin:5px}#cloudPanel::backdrop{background:#0008}#cloudPanel input,#cloudPanel select{padding:10px;margin:5px}@media print{#cloudPanel{display:none!important}}</style>
+</head>
+<body>
+<header class="top">
+ <h1>مُنشئ التقرير اليومي للموقع</h1>
+ <button id="savebtn" onclick="saveNow()" style="background:#2e7d4f;color:#fff;font-weight:bold">حفظ</button><span id="savedInd" style="font-size:12px;color:#cfe">—</span>
+ <button id="undoBtn" class="dark" onclick="undo()" title="Ctrl+Z">↶ للخلف</button><button id="redoBtn" class="dark" onclick="redo()" title="Ctrl+Y">↷ للأمام</button>
+ <button class="dark" onclick="document.getElementById('impF').click()">استيراد PPTX / Word</button><input id="impF" type="file" accept=".pptx,.docx" hidden onchange="pick(this,importOffice)">
+ <button id="pvtoggle" class="dark" onclick="document.querySelector('main').classList.toggle('pvhide')">معاينة ⇅</button>
+ <button onclick="exportPPTX()">تحميل PowerPoint</button>
+ <span style="display:flex;gap:4px;align-items:center"><button class="dark" onclick="setZoom(-15)">−</button><b id="zv" style="min-width:44px;text-align:center">100%</b><button class="dark" onclick="setZoom(15)">+</button><button class="dark" onclick="setZoom(0)">ملاءمة</button></span>
+ <button onclick="exportDOCX()">تحميل Word</button>
+ <button onclick="exportPDF()">حفظ PDF / طباعة</button>
+ <button class="dark" onclick="backup()">نسخة احتياطية</button>
+ <button class="dark" onclick="document.getElementById('restoreF').click()">استرجاع</button>
+ <button class="dark" onclick="newDay()">يوم جديد</button>
+ <input id="restoreF" type="file" accept=".json" hidden>
+</header>
+<main>
+<div id="editor"></div>
+<div id="preview"></div>
+</main>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="pageimp.js?v=54"></script>
+<script src="app.js?v=54"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../shared.js"></script></body>
+</html>
