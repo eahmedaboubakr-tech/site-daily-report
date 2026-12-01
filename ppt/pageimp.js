@@ -518,7 +518,8 @@ function rtWord(b, X) {
   const hdrFill = hx(b.hdrFill || th.h), hdrTxt = isDark(b.hdrFill || th.h) ? 'FFFFFF' : '222222';
   const covered = {}, mg0 = {};
   merges.forEach(m => { mg0[m[0] + ',' + m[1]] = m; for (let r = m[0]; r < m[0] + m[2]; r++) for (let c = m[1]; c < m[1] + m[3]; c++) if (r !== m[0] || c !== m[1]) covered[r + ',' + c] = 1; });
-  const mk = (txt, o) => new D.TableCell({ borders: X.borders, width: { size: o.w, type: D.WidthType.PERCENTAGE }, columnSpan: o.cs > 1 ? o.cs : undefined, rowSpan: o.rs > 1 ? o.rs : undefined, shading: o.fill ? { type: D.ShadingType.CLEAR, fill: hx(o.fill), color: 'auto' } : undefined, verticalAlign: D.VerticalAlign.CENTER, children: [X.para(txt, { bold: !!o.bold, size: 22, before: 40, after: 40, color: o.color })] });
+  const fsz = Math.max(14, Math.min(22, Math.round(220 / (nc + (num ? 1 : 0))))), fpc = Math.max(12, Math.round(fsz * (b.fs || 100) / 100));
+  const mk = (txt, o) => new D.TableCell({ borders: X.borders, width: { size: o.w, type: D.WidthType.PERCENTAGE }, columnSpan: o.cs > 1 ? o.cs : undefined, rowSpan: o.rs > 1 ? o.rs : undefined, shading: o.fill ? { type: D.ShadingType.CLEAR, fill: hx(o.fill), color: 'auto' } : undefined, verticalAlign: D.VerticalAlign.CENTER, children: [X.para(txt, { bold: !!o.bold, size: fpc, before: 20, after: 20, color: o.color })] });
   const rows = [];
   if (b.head) {
     const cells = [];
@@ -537,7 +538,7 @@ function rtWord(b, X) {
       let w = 0; for (let k = c; k < Math.min(nc, c + cs); k++) w += wp[k];
       cells.push(mk(gr[c] == null ? '' : String(gr[c]), { w, cs, rs, fill: cc.fill ? hx(cc.fill) : zebra, bold: cc.b, color: cc.fill && isDark(cc.fill) ? 'FFFFFF' : undefined }));
     }
-    rows.push(new D.TableRow({ children: cells }));
+    rows.push(new D.TableRow({ cantSplit: true, children: cells }));
   });
   out.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows }));
   return out;
