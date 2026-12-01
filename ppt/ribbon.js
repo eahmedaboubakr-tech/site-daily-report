@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 /* ---------------- tabs ---------------- */
 const TABS = [
   ['file', 'ملف'], ['home', 'الرئيسية'], ['insert', 'إدراج'],
-  ['design', 'تصميم'], ['page', 'الصفحة'], ['order', 'ترتيب'], ['export', 'تصدير']
+  ['design', 'تصميم'], ['page', 'الصفحة'], ['export', 'تصدير']
 ];
 let TAB = 'home';
 function activateTab(name, quiet) {
@@ -67,7 +67,7 @@ async function importPdf(file) {
 function importGroup(parent) {
   const g = customGroup(parent, 'استيراد',
     '<div class="row"><button class="dark" onclick="$(\'xlLink\').click()">📊 Excel (جزء / ربط)</button><button class="dark" onclick="$(\'impF\').click()">📄 PowerPoint / Word</button><button class="dark" onclick="$(\'impPdf\').click()">📕 PDF</button></div>' +
-    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
+    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button title="ترتيب الصفحات" onclick="event.stopPropagation();togglePanel(\'so\')">⇅ ترتيب</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
   return g;
 }
 function buildCustomBands() {
@@ -116,8 +116,8 @@ function buildCustomBands() {
 }
 
 /* ---------------- editor distribution ---------------- */
-const TAB_FOR = { s1: 'home', sp: 'design', so: 'order', };
-const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع']];
+const TAB_FOR = { s1: 'home', sp: 'design' };
+const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع'], ['so', 'ترتيب الصفحات']];
 let OPENPANEL = null;
 function closePanel() { const pop = $('filepop'); if (OPENPANEL && SEC[OPENPANEL]) $('pagepool').appendChild(SEC[OPENPANEL]); OPENPANEL = null; if (pop) pop.style.display = 'none'; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.remove('on')); }
 function refreshPanel() { const pop = $('filepop'); if (!pop || !OPENPANEL) return; const d = SEC[OPENPANEL]; if (!d) return closePanel(); const t = pop.querySelector('.pt'); t.textContent = (FILE_PANELS.find(p => p[0] === OPENPANEL) || [0, ''])[1]; pop.querySelector('.pb').appendChild(d); d.open = true; pop.style.top = (($('ribbon') || document.body).getBoundingClientRect().bottom + 6) + 'px'; pop.style.display = 'block'; }
@@ -397,7 +397,7 @@ function ctxPageMenu(ev, i) {
   items.push(['⬇️ استيراد PPTX / Word...', () => $('impF').click()]);
   items.push('-');
   items.push(['➕ إضافة قسم جديد', () => activateTab('insert')]);
-  items.push(['⇅ ترتيب الصفحات', () => activateTab('order')]);
+  items.push(['⇅ ترتيب الصفحات', () => togglePanel('so')]);
   ctxMenu(ev, items);
 }
 function ctxObjMenu(ev, oidEl, i) {
