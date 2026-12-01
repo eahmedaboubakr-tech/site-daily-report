@@ -98,9 +98,10 @@ const openSet = new Set(['sp', 's1']);
 
 /* ---------- storage (IndexedDB, with localStorage fallback) ---------- */
 const DB = {
-  open() { return new Promise((res, rej) => { const r = indexedDB.open('reportsys', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
-  async get(k) { try { const db = await this.open(); return await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch (e) { try { return JSON.parse(localStorage.getItem('dr_' + k)); } catch (e2) { return null; } } },
-  async set(k, v) { try { const db = await this.open(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { try { localStorage.setItem('dr_' + k, JSON.stringify(v)); } catch (e2) { toast('تعذر الحفظ التلقائي، اعمل نسخة احتياطية'); } } }
+  _ls: false,
+  open() { return Promise.race([new Promise((res, rej) => { const r = indexedDB.open('reportsys', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }), new Promise((res, rej) => setTimeout(() => rej(new Error('storage timeout')), 6000))]); },
+  async get(k) { if (!this._ls) { try { const db = await this.open(); return await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch (e) { this._ls = true; } } try { return JSON.parse(localStorage.getItem('dr_' + k)); } catch (e2) { return null; } },
+  async set(k, v) { if (!this._ls) { try { const db = await this.open(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return true; } catch (e) { this._ls = true; } } try { localStorage.setItem('dr_' + k, JSON.stringify(v)); return true; } catch (e2) { return false; } }
 };
 const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const setInd = (t, ok) => { const e = document.getElementById('savedInd'); if (e) { e.textContent = t; e.style.color = ok ? '#9fe0b4' : '#ffd37a'; } };
@@ -114,7 +115,7 @@ async function hApply(t) { S = hUnpack(t); normalize(); await DB.set('state', S)
 async function undo() { hCapture(); if (!HIST.undo.length) return toast('لا يوجد شيء للتراجع عنه'); HIST.redo.push(HIST.cur); await hApply(HIST.undo.pop()); toast('تراجع'); }
 async function redo() { hCapture(); if (!HIST.redo.length) return toast('لا يوجد شيء للإعادة'); HIST.undo.push(HIST.cur); await hApply(HIST.redo.pop()); toast('إعادة'); }
 document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase(), t = e.target, inTxt = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|file|button)$/.test(t.type)) || t.isContentEditable); if (inTxt) return; if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); } });
-let saveT; const save = () => { clearTimeout(HIST.t); HIST.t = setTimeout(hCapture, 500); setInd('● تعديلات غير محفوظة', false); clearTimeout(saveT); saveT = setTimeout(async () => { await DB.set('state', S); setInd('✓ حفظ تلقائي ' + nowHM(), true); }, 400); };
+let saveT; const save = () => { clearTimeout(HIST.t); HIST.t = setTimeout(hCapture, 500); setInd('● تعديلات غير محفوظة', false); clearTimeout(saveT); saveT = setTimeout(async () => { const ok = await DB.set('state', S); setInd(ok === false ? '⚠ تعذر الحفظ: مساحة التخزين ممتلئة' : '✓ حفظ تلقائي ' + nowHM(), ok !== false); }, 400); };
 async function saveNow() { clearTimeout(saveT); await saveReport(); toast('تم الحفظ'); setInd('✓ تم الحفظ ' + nowHM(), true); }
 
 /* ---------- helpers ---------- */
@@ -383,4 +384,4 @@ function mpWrite(kind, i, field, v) {
   if (cell) { if (cell.f) return false; cell.t = String(v).trim(); }
   else g.cells.push({ r: pos.r, c: col, rs: 1, cs: 1, t: String(v).trim(), fill: '', f: '', fs: 0 });
   recalcGrid(); return true;
-}
+      }
