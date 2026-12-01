@@ -771,7 +771,7 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!confirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
-window.RB_VER = 'N5';
+window.RB_VER = 'N6';
 function organizePages(only, silent) {
   if (!only) { try { relayoutAll(); } catch (e) { } }
   const items = only || (S.pages || []).concat((S.blocks || []).filter(b => b.type === 'photos')); let n = 0;
@@ -1337,11 +1337,11 @@ function metaParse(buf) {
 }
 function emfParse(u8, dv) {
   const texts = [], draw = []; let off = 0, bw = 0, bh = 0;
-  const fonts = {}, objs = {}; let curFont = null, txColor = '#000', bkColor = '#fff', bkMode = 1;
+  const fonts = {}, objs = {}; let curFont = null, txColor = '#000', bkColor = '#fff', bkMode = 1, ta = 0, curBrush = null;
   const st = { x: 0, y: 0, wox: 0, woy: 0, wex: 1, wey: 1, vex: 1, vey: 1 };
   const stack = [];
-  const save = () => stack.push(JSON.parse(JSON.stringify({ st, txColor, bkColor, bkMode, curFont })));
-  const restore = () => { const s = stack.pop(); if (s) { Object.assign(st, s.st); txColor = s.txColor; bkColor = s.bkColor; bkMode = s.bkMode; curFont = s.curFont; } };
+  const save = () => { stack.push(JSON.parse(JSON.stringify({ st, txColor, bkColor, bkMode, curFont, ta, curBrush }))); draw.push({ op: 'save' }); };
+  const restore = () => { const s = stack.pop(); if (s) { Object.assign(st, s.st); txColor = s.txColor; bkColor = s.bkColor; bkMode = s.bkMode; curFont = s.curFont; ta = s.ta; curBrush = s.curBrush; draw.push({ op: 'restore' }); } };
   while (off + 8 <= u8.length) {
     const rt = dv.getUint32(off, true), rs = dv.getUint32(off + 4, true);
     if (rs < 8 || off + rs > u8.length) break;
@@ -1355,10 +1355,12 @@ function emfParse(u8, dv) {
       else if (rt === 18) bkMode = dv.getUint32(b, true);
       else if (rt === 24) txColor = 'rgb(' + dv.getUint8(b) + ',' + dv.getUint8(b + 1) + ',' + dv.getUint8(b + 2) + ')';
       else if (rt === 25) bkColor = 'rgb(' + dv.getUint8(b) + ',' + dv.getUint8(b + 1) + ',' + dv.getUint8(b + 2) + ')';
+      else if (rt === 22) ta = dv.getUint32(b, true);
+      else if (rt === 30) draw.push({ op: 'clip', r: [dv.getInt32(b, true), dv.getInt32(b + 4, true), dv.getInt32(b + 8, true), dv.getInt32(b + 12, true)] });
       else if (rt === 27) { st.x = dv.getInt32(b, true); st.y = dv.getInt32(b + 4, true); }
       else if (rt === 33) save();
       else if (rt === 34) restore();
-      else if (rt === 37) { const ih = dv.getUint32(b, true); curFont = fonts[ih] || curFont; }
+      else if (rt === 37) { const ih = dv.getUint32(b, true); curFont = fonts[ih] || curFont; if (ih >= 0x80000000) { const ix = ih - 0x80000000; if (ix <= 4) curBrush = { kind: 'brush', c: ['#fff', '#c0c0c0', '#808080', '#404040', '#000'][ix] }; else if (ix === 5) curBrush = null; } else if (objs[ih] && objs[ih].kind === 'brush') curBrush = objs[ih]; }
       else if (rt === 38 || rt === 95) { const ih = dv.getUint32(b, true); objs[ih] = { kind: 'pen', style: dv.getUint32(b + 4, true), w: rt === 38 ? dv.getUint32(b + 8, true) : dv.getUint32(b + 16, true), c: 'rgb(' + dv.getUint8(b + (rt === 38 ? 16 : 20)) + ',' + dv.getUint8(b + (rt === 38 ? 17 : 21)) + ',' + dv.getUint8(b + (rt === 38 ? 18 : 22)) + ')' }; }
       else if (rt === 39) { const ih = dv.getUint32(b, true); objs[ih] = { kind: 'brush', c: 'rgb(' + dv.getUint8(b + 8) + ',' + dv.getUint8(b + 9) + ',' + dv.getUint8(b + 10) + ')' }; }
       else if (rt === 40) { const ih = dv.getUint32(b, true); delete objs[ih]; delete fonts[ih]; }
@@ -1373,10 +1375,10 @@ function emfParse(u8, dv) {
         if (rt === 84) { for (let i = 0; i < nch; i++) s += String.fromCharCode(dv.getUint16(off + offS + i * 2, true)); }
         else { for (let i = 0; i < nch; i++) s += String.fromCharCode(u8[off + offS + i]); }
         const f = curFont || { h: 12, bold: false, face: 'Tahoma' };
-        if (s.trim()) { texts.push({ x: px, y: py, s }); draw.push({ op: 'text', x: px, y: py, s, f, color: txColor, bk: bkMode === 2 || (opt & 2) ? bkColor : null, rect: (opt & 6) ? [rx, ry, rx2, ry2] : null }); }
+        if (s.trim()) { texts.push({ x: px, y: py, s }); draw.push({ op: 'text', x: px, y: py, s, f, ta, color: txColor, bk: bkMode === 2 || (opt & 2) ? bkColor : null, rect: (opt & 6) ? [rx, ry, rx2, ry2] : null }); }
       }
-      else if (rt === 96 || rt === 97) { const base = b + 16, nstr = dv.getUint32(base + 16, true), offA = dv.getUint32(base + 24, true); let p = off + offA; for (let i = 0; i < nstr && p + 36 <= off + rs; i++) { const px = dv.getInt32(p, true), py = dv.getInt32(p + 4, true), n = dv.getUint32(p + 8, true), offS = dv.getUint32(p + 12, true); let s = ''; if (rt === 97) { for (let j = 0; j < n; j++) s += String.fromCharCode(dv.getUint16(off + offS + j * 2, true)); } else { for (let j = 0; j < n; j++) s += String.fromCharCode(u8[off + offS + j]); } const f = curFont || { h: 12, bold: false, face: 'Tahoma' }; if (s.trim()) { texts.push({ x: px, y: py, s }); draw.push({ op: 'text', x: px, y: py, s, f, color: txColor, bk: null, rect: null }); } p += 36; } }
-      else if (rt === 80 || rt === 81 || rt === 76) { const im = dibFromRec(u8, dv, off, rs, rt); if (im) draw.push(im); }
+      else if (rt === 96 || rt === 97) { const base = b + 16, nstr = dv.getUint32(base + 16, true), offA = dv.getUint32(base + 24, true); let p = off + offA; for (let i = 0; i < nstr && p + 36 <= off + rs; i++) { const px = dv.getInt32(p, true), py = dv.getInt32(p + 4, true), n = dv.getUint32(p + 8, true), offS = dv.getUint32(p + 12, true); let s = ''; if (rt === 97) { for (let j = 0; j < n; j++) s += String.fromCharCode(dv.getUint16(off + offS + j * 2, true)); } else { for (let j = 0; j < n; j++) s += String.fromCharCode(u8[off + offS + j]); } const f = curFont || { h: 12, bold: false, face: 'Tahoma' }; if (s.trim()) { texts.push({ x: px, y: py, s }); draw.push({ op: 'text', x: px, y: py, s, f, ta, color: txColor, bk: null, rect: null }); } p += 36; } }
+      else if (rt === 80 || rt === 81 || rt === 76) { const im = dibFromRec(u8, dv, off, rs, rt, curBrush); if (im) draw.push(im); }
     } catch (e) { /* skip bad record */ }
     off += rs;
     if (rt === 14) break;
@@ -1385,7 +1387,7 @@ function emfParse(u8, dv) {
   function lastPen(o) { const ks = Object.keys(o); for (let i = ks.length - 1; i >= 0; i--) if (o[ks[i]].kind === 'pen') return o[ks[i]]; return null; }
   function lastBrush(o) { const ks = Object.keys(o); for (let i = ks.length - 1; i >= 0; i--) if (o[ks[i]].kind === 'brush') return o[ks[i]]; return null; }
 }
-function dibFromRec(u8, dv, off, rs, rt) {
+function dibFromRec(u8, dv, off, rs, rt, brush) {
   try {
     // EMR_BITBLT(76): bounds(16) xDest(4)yDest(4)cx(4)cy(4) rop(4) xSrc(4)ySrc(4) xform(24) crBk(4) offBmiSrc(4) cbBmiSrc(4) offBitsSrc(4) cbBitsSrc(4) ...
     // EMR_STRETCHDIBITS(81): bounds(16) xDest yDest xSrc ySrc cxSrc cySrc offBmi cbBmi offBits cbBits iUsage rop cxDest cyDest
@@ -1394,7 +1396,7 @@ function dibFromRec(u8, dv, off, rs, rt) {
     if (rt === 76) { xD = dv.getInt32(b + 16, true); yD = dv.getInt32(b + 20, true); wD = dv.getInt32(b + 24, true); hD = dv.getInt32(b + 28, true); rop = dv.getUint32(b + 32, true); offBmi = dv.getUint32(b + 76, true); cbBmi = dv.getUint32(b + 80, true); offBits = dv.getUint32(b + 84, true); cbBits = dv.getUint32(b + 88, true); }
     else if (rt === 81) { xD = dv.getInt32(b + 16, true); yD = dv.getInt32(b + 20, true); const cxS = dv.getInt32(b + 32, true), cyS = dv.getInt32(b + 36, true); offBmi = dv.getUint32(b + 40, true); cbBmi = dv.getUint32(b + 44, true); offBits = dv.getUint32(b + 48, true); cbBits = dv.getUint32(b + 52, true); rop = dv.getUint32(b + 60, true); wD = dv.getInt32(b + 64, true); hD = dv.getInt32(b + 68, true); }
     else { xD = dv.getInt32(b + 16, true); yD = dv.getInt32(b + 20, true); wD = dv.getInt32(b + 32, true); hD = dv.getInt32(b + 36, true); offBmi = dv.getUint32(b + 40, true); cbBmi = dv.getUint32(b + 44, true); offBits = dv.getUint32(b + 48, true); cbBits = dv.getUint32(b + 52, true); }
-    if (!cbBmi || !cbBits) { if (rop === 0xFF0062 || rop === 0xF00021) return { op: 'fill', x: xD, y: yD, w: wD, h: hD, c: '#fff' }; if (rop === 0x42) return { op: 'fill', x: xD, y: yD, w: wD, h: hD, c: '#000' }; return null; }
+    if (!cbBmi || !cbBits) { if (rop === 0xF00021) return brush ? { op: 'fill', x: xD, y: yD, w: wD, h: hD, c: brush.c } : null; if (rop === 0xFF0062) return { op: 'fill', x: xD, y: yD, w: wD, h: hD, c: '#fff' }; if (rop === 0x42) return { op: 'fill', x: xD, y: yD, w: wD, h: hD, c: '#000' }; return null; }
     const ho = off + offBmi; if (ho + 16 > u8.length) return null;
     const hs = dv.getUint32(ho, true), iw = dv.getInt32(ho + 4, true), ih0 = dv.getInt32(ho + 8, true), bpp = dv.getUint16(ho + 14, true), comp = dv.getUint32(ho + 16, true);
     if (comp !== 0 || (bpp !== 24 && bpp !== 32 && bpp !== 8 && bpp !== 4 && bpp !== 1)) return null;
@@ -1449,13 +1451,17 @@ function metaRender(meta, maxW) {
   const x2d = cv.getContext('2d'); x2d.fillStyle = '#fff'; x2d.fillRect(0, 0, cv.width, cv.height);
   const ox = -(meta.wox || 0), oy = -(meta.woy || 0);
   const X = v => (v + ox) * scale, Y = v => (v + oy) * scale;
+  let depth = 0;
   for (const d of meta.draw) {
     try {
-      if (d.op === 'line') { x2d.strokeStyle = d.pen ? d.pen.c : '#000'; x2d.lineWidth = Math.max(1, (d.pen ? d.pen.w : 1) * scale); x2d.beginPath(); x2d.moveTo(X(d.x1), Y(d.y1)); x2d.lineTo(X(d.x2), Y(d.y2)); x2d.stroke(); }
+      if (d.op === 'save') { x2d.save(); depth++; }
+      else if (d.op === 'restore') { if (depth > 0) { x2d.restore(); depth--; } }
+      else if (d.op === 'clip') { x2d.beginPath(); x2d.rect(X(d.r[0]), Y(d.r[1]), (d.r[2] - d.r[0]) * scale, (d.r[3] - d.r[1]) * scale); x2d.clip(); }
+      else if (d.op === 'line') { x2d.strokeStyle = d.pen ? d.pen.c : '#000'; x2d.lineWidth = Math.max(1, (d.pen ? d.pen.w : 1) * scale); x2d.beginPath(); x2d.moveTo(X(d.x1), Y(d.y1)); x2d.lineTo(X(d.x2), Y(d.y2)); x2d.stroke(); }
       else if (d.op === 'rect') { if (d.brush) { x2d.fillStyle = d.brush.c; x2d.fillRect(X(d.x), Y(d.y), d.w * scale, d.h * scale); } if (d.pen && d.pen.style !== 5) { x2d.strokeStyle = d.pen.c; x2d.lineWidth = Math.max(1, d.pen.w * scale); x2d.strokeRect(X(d.x), Y(d.y), d.w * scale, d.h * scale); } }
       else if (d.op === 'ellipse') { x2d.beginPath(); x2d.ellipse(X(d.x + d.w / 2), Y(d.y + d.h / 2), Math.abs(d.w * scale / 2), Math.abs(d.h * scale / 2), 0, 0, 7); if (d.brush) { x2d.fillStyle = d.brush.c; x2d.fill(); } if (d.pen) { x2d.strokeStyle = d.pen.c; x2d.lineWidth = Math.max(1, d.pen.w * scale); x2d.stroke(); } }
       else if (d.op === 'poly' || d.op === 'polyline') { if (!d.pts.length) continue; x2d.beginPath(); x2d.moveTo(X(d.pts[0][0]), Y(d.pts[0][1])); for (let i = 1; i < d.pts.length; i++) x2d.lineTo(X(d.pts[i][0]), Y(d.pts[i][1])); if (d.op === 'poly') { x2d.closePath(); if (d.brush) { x2d.fillStyle = d.brush.c; x2d.fill(); } } if (d.pen) { x2d.strokeStyle = d.pen.c; x2d.lineWidth = Math.max(1, d.pen.w * scale); x2d.stroke(); } }
-      else if (d.op === 'text') { if (d.rect && d.bk) { x2d.fillStyle = d.bk; x2d.fillRect(X(d.rect[0]), Y(d.rect[1]), (d.rect[2] - d.rect[0]) * scale, (d.rect[3] - d.rect[1]) * scale); } x2d.fillStyle = d.color || '#000'; x2d.font = (d.f.bold ? 'bold ' : '') + Math.max(6, d.f.h * scale) + 'px ' + (/[^\x00-\x7F]/.test(d.f.face) ? 'Tahoma' : '"' + d.f.face.replace(/"/g, '') + '"') + ',Tahoma,Arial'; x2d.textAlign = 'left'; x2d.textBaseline = 'alphabetic'; x2d.fillText(d.s, X(d.x), Y(d.y)); }
+      else if (d.op === 'text') { if (d.rect && d.bk) { x2d.fillStyle = d.bk; x2d.fillRect(X(d.rect[0]), Y(d.rect[1]), (d.rect[2] - d.rect[0]) * scale, (d.rect[3] - d.rect[1]) * scale); } x2d.fillStyle = d.color || '#000'; x2d.font = (d.f.bold ? 'bold ' : '') + Math.max(6, d.f.h * scale) + 'px ' + (/[^\x00-\x7F]/.test(d.f.face) ? 'Tahoma' : '"' + d.f.face.replace(/"/g, '') + '"') + ',Tahoma,Arial'; const ta = d.ta || 0; x2d.textAlign = (ta & 6) === 6 ? 'center' : (ta & 2) ? 'right' : 'left'; x2d.textBaseline = (ta & 24) === 24 ? 'alphabetic' : (ta & 8) ? 'bottom' : 'top'; x2d.fillText(d.s, X(d.x), Y(d.y)); }
       else if (d.op === 'fill') { x2d.fillStyle = d.c; x2d.fillRect(X(d.x), Y(d.y), d.w * scale, d.h * scale); }
       else if (d.op === 'dib') { const tc = document.createElement('canvas'); tc.width = d.iw; tc.height = d.ih; const tctx = tc.getContext('2d'), id = tctx.createImageData(d.iw, d.ih); id.data.set(d.px); tctx.putImageData(id, 0, 0); x2d.drawImage(tc, X(d.x), Y(d.y), d.w * scale, d.h * scale); }
     } catch (e) { /* skip element */ }
@@ -1684,7 +1690,7 @@ async function importOffice(file, only) {
         const m = await metaTexts(z, q.path); if (!m) { LG('صفحة ' + (i + 1) + ': تعذر فك صورة ميتا-ملف (' + q.path.split('/').pop() + ')'); continue; }
         const gr = metaToGrid(m); if (gr && gr.length >= 3) metaGrids.push(gr);
         const lines = gr ? gr.map(r => r.filter(Boolean).join(' ')).filter(Boolean) : metaLines(m);
-        lines.forEach(l => p.shapes.push({ g: null, ps: [l] }));
+        if (!GENERIC) lines.forEach(l => p.shapes.push({ g: null, ps: [l] }));
         LG('صفحة ' + (i + 1) + ': فُكّت صورة ' + (q.path.split('.').pop() || '').toUpperCase() + ' واستُخرج منها ' + m.texts.length + ' نصاً');
       }
     }
