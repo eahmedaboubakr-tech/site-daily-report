@@ -112,21 +112,28 @@ function cvGridRects(srcs, y0, GAP, yMax) {
 }
 function fixImportedCanvas(b) {
   if (!b || b.type !== 'canvas' || !b.objs || !b.objs.length) return false;
-  const ph = b.objs.filter(o => o.k === 'photo' && o.img), tb = b.objs.filter(o => o.k === 'table'), rc = b.objs.filter(o => o.k === 'rect' || o.k === 'line'), tx = b.objs.filter(o => o.k === 'text');
-  if (!(tb.length === 1 && ph.length >= 1) && !(ph.length >= 2)) return false;
+  const ph = b.objs.filter(o => o.k === 'photo' && o.img);
+  const phTop = ph.length ? Math.min.apply(null, ph.map(o => o.y)) : 1;
+  const txs = b.objs.filter(o => o.k === 'text').sort((m, n) => m.y - n.y);
+  const titles = (txs.length && txs[0].y < 0.25 && txs[0].y < phTop) ? [txs[0]] : [];
+  const body = b.objs.filter(o => (o.k === 'table' || o.k === 'rect' || o.k === 'line' || o.k === 'text') && titles.indexOf(o) < 0);
+  if (!ph.length) return false;
+  if (ph.length < 2 && !body.length) return false;
   let y0 = 0.02;
-  tx.forEach(t => { if (t.y < 0.15) { t.x = 0.02; t.w = 0.96; y0 = Math.max(y0, t.y + t.h + 0.015); } });
-  let yMax = 0.985;
-  if (tb.length) { tb[0].h = Math.min(tb[0].h || 0.15, 0.28); yMax -= tb[0].h + 0.015; }
-  if (rc.length) { const rh = Math.max.apply(null, rc.map(o => o.y + o.h)) - Math.min.apply(null, rc.map(o => o.y)); yMax -= Math.min(rh, 0.2) + 0.015; }
-  if (yMax - y0 < 0.2) return false;
+  titles.forEach(t => { t.x = 0.02; t.w = 0.96; y0 = Math.max(y0, t.y + t.h + 0.015); });
+  body.sort((m, n) => m.y - n.y);
+  body.forEach(o => { if (o.k === 'table') o.h = Math.min(o.h || 0.15, 0.28); });
+  let bh = 0; body.forEach(o => { bh += (o.h || 0.1) + 0.012; });
+  let yMax = 0.985 - bh;
+  if (yMax - y0 < 0.15) yMax = Math.min(0.985, y0 + 0.15);
   cvGridRects(ph.map(o => o.img), y0, 0.012, yMax).forEach((r, i) => { Object.assign(ph[i], r, { fit: 'contain', r: 0 }); });
   let yb = yMax + 0.015;
-  if (rc.length) { const top = Math.min.apply(null, rc.map(o => o.y)); rc.forEach(o => { o.y = yb + (o.y - top); o.x = 0.02; o.w = 0.96; }); yb = Math.max.apply(null, rc.map(o => o.y + o.h)) + 0.015; }
-  if (tb.length) { const t = tb[0]; t.x = 0.02; t.w = 0.96; t.y = yb; }
+  body.forEach(o => { o.x = 0.02; o.w = 0.96; o.y = yb; yb += (o.h || 0.1) + 0.012; });
   b.sem = null; b.semN = 0; b.autoPh = false;
   return true;
 }
+function cvMigrateOld() { let n = 0; (S.blocks || []).forEach(b => { if (!b || b.type !== 'canvas' || b.fx || !b.objs) return; const ph = b.objs.filter(o => o.k === 'photo' && o.img); if (!ph.length) return; const top = Math.min.apply(null, ph.map(o => o.y)); const above = b.objs.filter(o => (o.k === 'table' || o.k === 'text') && o.y > 0.05 && o.y + o.h <= top + 0.02); if (!above.length) return; b.fx = 1; try { if (fixImportedCanvas(b)) n++; } catch (e) { } }); if (n) { save(); renderAll(); toast('تم ترتيب ' + n + ' صفحة تلقائياً (الصور متساوية والنصوص والجداول تحتها)'); } }
+function cvFixAll() { let n = 0; (S.blocks || []).forEach(b => { if (b && b.type === 'canvas') { try { if (fixImportedCanvas(b)) n++; } catch (e) { } } }); if (n) { save(); renderAll(); toast('تم التنسيق التلقائي لـ ' + n + ' صفحة'); } else toast('لا توجد صفحات صور ونصوص تحتاج تنسيقاً'); }
 function cvAutoPhotos(b) {
   if (!b || b.type !== 'canvas' || b.autoPh === false || !(b.sem || b.autoPh)) return false;
   const ph = (b.objs || []).filter(o => o.k === 'photo' && o.img); if (!ph.length) return false;
@@ -413,4 +420,4 @@ function cvAttach(slideEl, sl) {
   slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
   slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
   paint();
-    }
+                                                                                                                                           }
