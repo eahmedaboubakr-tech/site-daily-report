@@ -61,18 +61,27 @@ function buildCustomBands() {
     '<div class="row"><button class="dark" onclick="backup()">نسخة احتياطية</button>' +
     '<button class="dark" onclick="document.getElementById(\'restoreF\').click()">استرجاع</button>' +
     '<button class="dark" onclick="newDay()">يوم جديد</button></div>');
+  customGroup(fi, 'حفظ', '<div class="row"><button onclick="saveReport()">💾 حفظ التقرير</button></div>');
+  { const g = customGroup(fi, 'لوحات', '<div class="row" id="pnlrow"></div>'), row = g.querySelector('#pnlrow'); FILE_PANELS.forEach(([id, nm]) => { const b = document.createElement('button'); b.className = 'sm pnlbtn'; b.dataset.p = id; b.textContent = nm + ' ▾'; b.onclick = e => { e.stopPropagation(); togglePanel(id); }; row.appendChild(b); }); }
+  { const pop = document.createElement('div'); pop.id = 'filepop'; pop.innerHTML = '<div class="ph"><span class="pt"></span><button class="sm" onclick="closePanel()">×</button></div><div class="pb"></div>'; document.body.appendChild(pop); pop.addEventListener('click', e => e.stopPropagation()); document.addEventListener('click', () => closePanel()); }
   customGroup($('band-home'), 'إجراءات سريعة',
     '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق</button>' +
     '<button class="dark" onclick="document.getElementById(\'xlLink\').click()">🔗 ربط Excel</button></div>' +
     '<div class="hint">تعديل النص: ضغطة مزدوجة عليه داخل الصفحة. خيارات الصفحة: تبويب "الصفحة" أو رايت-كليك على المصغرة.</div>');
   const ph = document.createElement('div');
   ph.id = 'pagehint'; ph.className = 'hint'; ph.style.padding = '10px';
-  ph.textContent = 'اضغط على صفحة من المصغرات لعرض أدواتها هنا. النصوص داخل الصفحة تُعدّل بالضغط المزدوج عليها مباشرة.';
+  ph.textContent = 'خصائص الصفحة المفتوحة وخياراتها تظهر في اللوحة على اليمين. النصوص داخل الصفحة تُعدّل بالضغط المزدوج عليها مباشرة.';
   $('band-page').appendChild(ph);
+  { const h2 = document.createElement('div'); h2.id = 'wphint'; h2.className = 'hint'; h2.style.padding = '10px'; h2.textContent = 'لا توجد خصائص لهذه الصفحة. استخدم القائمة اليمنى (رايت-كليك) على المصغرة.'; h2.style.display = 'none'; $('wpbody').appendChild(h2); }
 }
 
 /* ---------------- editor distribution ---------------- */
-const TAB_FOR = { s1: 'home', sp: 'design', so: 'order', s6: 'file', s7: 'file', sc: 'file', sl1: 'file', sl2: 'file' };
+const TAB_FOR = { s1: 'home', sp: 'design', so: 'order', };
+const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع']];
+let OPENPANEL = null;
+function closePanel() { const pop = $('filepop'); if (OPENPANEL && SEC[OPENPANEL]) $('pagepool').appendChild(SEC[OPENPANEL]); OPENPANEL = null; if (pop) pop.style.display = 'none'; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.remove('on')); }
+function refreshPanel() { const pop = $('filepop'); if (!pop || !OPENPANEL) return; const d = SEC[OPENPANEL]; if (!d) return closePanel(); const t = pop.querySelector('.pt'); t.textContent = (FILE_PANELS.find(p => p[0] === OPENPANEL) || [0, ''])[1]; pop.querySelector('.pb').appendChild(d); d.open = true; pop.style.display = 'block'; }
+function togglePanel(id) { if (OPENPANEL === id) return closePanel(); if (OPENPANEL) closePanel(); OPENPANEL = id; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.toggle('on', b.dataset.p === id)); refreshPanel(); }
 const SEC_FOR = { mp: 'sx', qty: 'sq', sup: 's3', works: 's4', pages: 's5' };
 const origRenderEditor = renderEditor;
 renderEditor = function () { origRenderEditor(); distribute(); };
@@ -86,7 +95,7 @@ function distribute() {
     const tab = TAB_FOR[d.dataset.id];
     if (tab) $('band-' + tab).appendChild(d); else $('pagepool').appendChild(d);
   });
-  showPageSection();
+  showPageSection(); refreshPanel();
 }
 function pageSecId(k) {
   if (k === 'cover') return 's1';
@@ -97,12 +106,13 @@ function pageSecId(k) {
 }
 function showPageSection() {
   Object.keys(TAB_FOR).forEach(id => { if (SEC[id]) $('band-' + TAB_FOR[id]).appendChild(SEC[id]); });
-  const bp = $('band-page');
-  [...bp.children].forEach(c => { if (c.dataset && c.dataset.id) $('pagepool').appendChild(c); });
+  const bp = $('band-page'), wp = $('wpbody');
+  [...bp.children, ...wp.children].forEach(c => { if (c.dataset && c.dataset.id) $('pagepool').appendChild(c); });
   const want = pageSecId(SLIDE_KEYS[SEL]);
   const d = want && SEC[want];
-  if (d) { bp.appendChild(d); $('pagehint').style.display = 'none'; }
+  if (d) { wp.appendChild(d); d.open = true; $('pagehint').style.display = 'none'; }
   else $('pagehint').style.display = '';
+  { const hh = $('wphint'); if (hh) hh.style.display = d ? 'none' : ''; }
   const tb = document.querySelector('#rtabs button[data-t="page"]');
   if (tb) tb.textContent = 'الصفحة' + (d ? ': ' + shortPageName() : '');
 }
@@ -286,6 +296,19 @@ function ctxMenu(ev, items) {
   if (y + mh > innerHeight) y = Math.max(6, innerHeight - mh - 6);
   m.style.left = x + 'px'; m.style.top = y + 'px';
 }
+function addAfter(k, tk) {
+  const nbk = (S.blocks || []).length; if (tk === 'blank') addBlock('canvas'); else addTemplate(tk);
+  const nb = S.blocks[S.blocks.length - 1]; if (!nb || S.blocks.length === nbk) return; const nk = 'b:' + nb.id;
+  const o = grpOrder().filter(x => x !== nk), at = o.indexOf(k); o.splice(at + 1, 0, nk); S.settings.order = o; save(); renderAll(); toast('تمت إضافة الصفحة بعد "' + (k === 'cover' ? 'الغلاف' : k === 'toc' ? 'الفهرس' : 'هذه الصفحة') + '"');
+}
+function stepMove(k, d) {
+  const o = grpOrder(), vis = o.filter(x => !isOff(x)), vi = vis.indexOf(k), tj = vi + d; if (vi < 0 || tj < 0 || tj >= vis.length) return;
+  const t = vis[tj]; o.splice(o.indexOf(k), 1); const ti = o.indexOf(t); o.splice(d > 0 ? ti + 1 : ti, 0, k); S.settings.order = o; save(); renderAll();
+}
+function ctxTemplateMenu(ev, k) {
+  const items = [['⬜ صفحة فارغة', () => addAfter(k, 'blank')]]; Object.keys(TEMPLATES).forEach(tk => items.push(['📄 ' + TEMPLATES[tk].n, () => addAfter(k, tk)]));
+  ctxMenu(ev, items);
+}
 function ctxPageMenu(ev, i) {
   const k = SLIDE_KEYS[i];
   const items = [];
@@ -297,6 +320,8 @@ function ctxPageMenu(ev, i) {
     items.push(['✏️ تغيير اسم القسم', () => renameGrp(k)]);
     items.push([isOff(k) ? '👁️ إظهار في التقرير' : '🚫 إخفاء من التقرير', () => setInc(k, isOff(k))]);
     const vis = dispOrder().filter(x => !isOff(x)), vi = vis.indexOf(k);
+    if (vi > 0) items.push(['⬆️ تحريك لأعلى', () => stepMove(k, -1)]);
+    if (vi >= 0 && vi < vis.length - 1) items.push(['⬇️ تحريك لأسفل', () => stepMove(k, 1)]);
     if (vi > 0) items.push(['⤒ إلى أول التقرير', () => moveEdge(vi, 'start')]);
     if (vi >= 0 && vi < vis.length - 1) items.push(['⤓ إلى آخر التقرير', () => moveEdge(vi, 'end')]);
     if (k.indexOf('b:') === 0) {
@@ -312,6 +337,7 @@ function ctxPageMenu(ev, i) {
     }
     items.push('-');
   }
+  items.push(['➕ صفحة جديدة بعد هذه (اختر القالب)...', () => setTimeout(() => ctxTemplateMenu(ev, k), 0)]);
   items.push(['📋 لصق قسم من الحافظة', () => pasteDlg('')]);
   items.push(['➕ إضافة قسم جديد', () => activateTab('insert')]);
   items.push(['⇅ ترتيب الصفحات', () => activateTab('order')]);
@@ -357,6 +383,9 @@ function ctxCellMenu(ev, cellEl, i) {
   }
   items.push('-');
   items.push(['عريض', () => withRange(bid, r, c, bi => tcBold(bi))]);
+  items.push(['مائل', () => withRange(bid, r, c, bi => tcItal(bi))]);
+  items.push(['تحته خط', () => withRange(bid, r, c, bi => tcUnd(bi))]);
+  if (r >= 0) items.push(['↕ ارتفاع الصف...', () => withRange(bid, r, c, bi => tcRowH(bi))]);
   items.push(['🎨 لون الخلية...', () => {
     const inp = document.createElement('input'); inp.type = 'color';
     inp.onchange = () => withRange(bid, r, c, bi => tcFill(bi, inp.value));
