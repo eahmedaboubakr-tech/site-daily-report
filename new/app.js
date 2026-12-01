@@ -6,20 +6,20 @@ const ROLES = ['مدير المشروع', 'مهندس موقع', 'مشرف', 'م
 const COL = { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' };
 const BASE_COL = Object.assign({}, COL);
 const RPT_TPLS = [
-  { id: 'classic', name: 'كلاسيك بيج', col: { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' }, bar: '#2b2b2b', barOn: true },
-  { id: 'blue', name: 'أزرق رسمي', col: { dark: '#12355b', sand: '#2a6fb0', light: '#d6e4f3', grey: '#eef4fa', line: '#4b7aa8' }, bar: '#12355b', barOn: true },
-  { id: 'green', name: 'أخضر هندسي', col: { dark: '#1f4d3a', sand: '#4f9a77', light: '#d8eadf', grey: '#eff7f2', line: '#5c8f77' }, bar: '#1f4d3a', barOn: true },
-  { id: 'orange', name: 'برتقالي إنشائي', col: { dark: '#3b2a1a', sand: '#d9822b', light: '#f3dfc8', grey: '#fbf3ea', line: '#b0782f' }, bar: '#3b2a1a', barOn: true },
-  { id: 'mono', name: 'رمادي أنيق', col: { dark: '#202124', sand: '#6b7280', light: '#e5e7eb', grey: '#f4f5f7', line: '#9aa0a6' }, bar: '#202124', barOn: true },
-  { id: 'light', name: 'أبيض بسيط', col: { dark: '#333333', sand: '#8a8f98', light: '#ececec', grey: '#f7f7f7', line: '#bdbdbd' }, bar: '#ffffff', barOn: false }
+  { id: 'classic', name: 'كلاسيك بيج', col: { dark: '#2b2b2b', sand: '#b8a58c', light: '#e6e1d9', grey: '#f3f1ed', line: '#8a7f70' }, bar: '#2b2b2b', barOn: true, lay: { band: false, tf: 'grey', cols: 0, fit: 'contain', tmax: 30 } },
+  { id: 'blue', name: 'أزرق رسمي', col: { dark: '#12355b', sand: '#2a6fb0', light: '#d6e4f3', grey: '#eef4fa', line: '#4b7aa8' }, bar: '#12355b', barOn: true, lay: { band: true, tf: 'light', cols: 0, fit: 'contain', tmax: 32 } },
+  { id: 'green', name: 'أخضر هندسي', col: { dark: '#1f4d3a', sand: '#4f9a77', light: '#d8eadf', grey: '#eff7f2', line: '#5c8f77' }, bar: '#1f4d3a', barOn: true, lay: { band: false, tf: 'grey', cols: 2, fit: 'cover', tmax: 30 } },
+  { id: 'orange', name: 'برتقالي إنشائي', col: { dark: '#3b2a1a', sand: '#d9822b', light: '#f3dfc8', grey: '#fbf3ea', line: '#b0782f' }, bar: '#3b2a1a', barOn: true, lay: { band: true, tf: 'none', cols: 3, fit: 'cover', tmax: 34 } },
+  { id: 'mono', name: 'رمادي أنيق', col: { dark: '#202124', sand: '#6b7280', light: '#e5e7eb', grey: '#f4f5f7', line: '#9aa0a6' }, bar: '#202124', barOn: true, lay: { band: false, tf: 'none', cols: 0, fit: 'contain', tmax: 28 } },
+  { id: 'light', name: 'أبيض بسيط', col: { dark: '#333333', sand: '#8a8f98', light: '#ececec', grey: '#f7f7f7', line: '#bdbdbd' }, bar: '#ffffff', barOn: false, lay: { band: true, tf: 'none', cols: 0, fit: 'cover', tmax: 32 } }
 ];
 const userTpls = () => { try { return JSON.parse(localStorage.getItem('n_rb_utpl') || '[]'); } catch (e) { return []; } };
 const allTpls = () => RPT_TPLS.concat(userTpls());
 let PGT = '';
 function pgHdr() { const h = hdrS(); if (!PGT) return h; const t = allTpls().find(x => x.id === PGT); return t ? Object.assign({}, h, { bar: Object.assign({}, h.bar, { c: t.bar, on: t.barOn !== false }) }) : h; }
-function tplApplyPage(id) { const k = SLIDE_KEYS[SEL] || ''; const b = (S.blocks || []).find(x => 'b:' + x.id === k); if (!b) return toast('اختر صفحة من المصغرات أولاً (الغلاف والخاتمة يتبعان قالب التقرير)'); if (id) b.tplId = id; else delete b.tplId; save(); renderAll(); toast('تم تطبيق القالب على هذه الصفحة فقط'); }
+function tplApplyPage(id) { const k = SLIDE_KEYS[SEL] || ''; const b = (S.blocks || []).find(x => 'b:' + x.id === k); if (!b) return toast('اختر صفحة من المصغرات أولاً (الغلاف والخاتمة يتبعان قالب التقرير)'); if (id) b.tplId = id; else delete b.tplId; relayoutBlock(b); save(); renderAll(); toast('تم تطبيق القالب على هذه الصفحة فقط'); }
 function applyTplCol(pid) { const t = allTpls().find(x => x.id === (pid || (S.settings || {}).tplId)); Object.assign(COL, BASE_COL, t ? t.col : {}); }
-function tplApply(id) { const t = allTpls().find(x => x.id === id); if (!t) return; S.settings.tplId = id; const h = hdrS(); h.bar.c = t.bar; h.bar.on = t.barOn !== false; save(); renderAll(); toast('تم تطبيق قالب «' + t.name + '» على كل الصفحات'); }
+function tplApply(id) { const t = allTpls().find(x => x.id === id); if (!t) return; S.settings.tplId = id; const h = hdrS(); h.bar.c = t.bar; h.bar.on = t.barOn !== false; relayoutAll(); save(); renderAll(); toast('تم تطبيق قالب «' + t.name + '» على كل الصفحات'); }
 function tplSaveCurrent() { const nm = (prompt('اسم القالب الجديد (يحفظ ألوان الصفحات والشريط الحالية):') || '').trim(); if (!nm) return; const h = hdrS(); const l = userTpls(); l.push({ id: 'u' + Date.now().toString(36), name: nm.slice(0, 24), col: Object.assign({}, COL), bar: h.bar.c, barOn: h.bar.on !== false, user: true }); try { localStorage.setItem('n_rb_utpl', JSON.stringify(l)); } catch (e) { return toast('تعذر حفظ القالب'); } if (window.buildTplRow) buildTplRow(); toast('تم حفظ القالب «' + nm + '»'); }
 function tplDelete(id) { const l = userTpls().filter(x => x.id !== id); localStorage.setItem('n_rb_utpl', JSON.stringify(l)); if (window.buildTplRow) buildTplRow(); }
 const fitSize = (text, w, h, max, min) => { const t = String(text || ''); const paras = t.split('\n'); for (let s = max; s >= min; s--) { const cpl = Math.max(4, Math.floor(w / (s * 0.56))); const lines = paras.reduce((n, p) => n + Math.max(1, Math.ceil(p.length / cpl)), 0); if (lines * s * 1.35 <= h) return s; } return min; };
@@ -771,8 +771,9 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!confirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
-window.RB_VER = 'N3';
+window.RB_VER = 'N4';
 function organizePages(only, silent) {
+  if (!only) { try { relayoutAll(); } catch (e) { } }
   const items = only || (S.pages || []).concat((S.blocks || []).filter(b => b.type === 'photos')); let n = 0;
   items.forEach(it => { const ph = (it.photos || []).filter(Boolean); if (!ph.length || it.paras) return; const land = ph.filter(c => { try { const d = dimsOf(c); return d.w >= d.h; } catch (e) { return true; } }).length; const pl = plOf(it); pl.frame = land * 2 >= ph.length ? 'l' : 'p'; pl.fit = 'cover'; pl.per = 0; it.scale = Math.max(it.scale || 100, 100); n++; });
   if (!silent) { save(); renderAll(); toast('تم تنظيم ' + n + ' صفحة: صور بأحجام متساوية وشبكة موحدة'); }
@@ -1613,6 +1614,26 @@ function shapeTable(p) {
 }
 /* ---------- per-page import: pick sheet, pick part, choose page, copy or link ---------- */
 function impOptsDlg() { return new Promise(res => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:20000;display:flex;align-items:center;justify-content:center;direction:rtl'; d.innerHTML = '<div style="background:#fff;border-radius:12px;padding:18px 22px;min-width:280px;font-size:14px"><b>استيراد الملف</b><p style="margin:8px 0">صفحات ثابتة مع الاستيراد (يمكن تعديلها أو حذفها لاحقاً):</p><label style="display:block;margin:4px 0"><input type="checkbox" id="io_c" checked> الغلاف</label><label style="display:block;margin:4px 0"><input type="checkbox" id="io_e" checked> صفحة الختام</label>'+(((S.blocks || []).length + (S.pages || []).length) >= 3 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #eee"><label style="display:block;margin:4px 0"><input type="radio" name="io_m" id="io_rep" checked> استبدال التقرير الحالي (تُحفظ نسخة منه أولاً)</label><label style="display:block;margin:4px 0"><input type="radio" name="io_m" id="io_add"> إضافة بعد الصفحات الحالية</label></div>' : '')+'<div style="margin-top:12px;display:flex;gap:8px"><button id="io_ok" style="background:#2e7d4f;color:#fff;border:0;border-radius:6px;padding:6px 16px">استيراد</button><button id="io_no" style="border:1px solid #bbb;border-radius:6px;padding:6px 16px;background:#fff">إلغاء</button></div></div>'; document.body.appendChild(d); const q = id => d.querySelector('#' + id); q('io_ok').onclick = () => { const o = { replace: !!(q('io_rep') && q('io_rep').checked), cover: q('io_c').checked, toc: false, end: q('io_e').checked }; d.remove(); res(o); }; q('io_no').onclick = () => { d.remove(); res(null); }; }); }
+
+function tplLay(id) { const t = allTpls().find(x => x.id === (id || (S.settings || {}).tplId)); return Object.assign({ band: false, tf: 'grey', cols: 0, fit: 'contain', tmax: 30 }, (t && t.lay) || {}); }
+function layoutSem(sem, imgs, tplId) {
+  applyTplCol(tplId); const L = tplLay(tplId), objs = [], PW = pgW(), PH = pgH(); let y = 0; const GAP = 0.012, paras = sem.paras || [], tabs = sem.tabs || [], title = sem.title || '';
+  if (title) { const o = cvNew('text', 0); if (L.band) Object.assign(o, { x: 0, y: 0.005, w: 1, h: 0.075, size: fitSize(title, PW * 0.94, PH * 0.075, 44, 20), bold: true, align: 'center', text: title, fill: COL.sand, color: '#ffffff' }); else Object.assign(o, { x: 0.02, y: 0.005, w: 0.96, h: 0.07, size: fitSize(title, PW * 0.94, PH * 0.07, 44, 20), bold: true, align: 'center', text: title, color: COL.dark }); objs.push(o); y = 0.09; }
+  const rest = 0.975 - y;
+  if (paras.length) {
+    const txt = paras.join('\n'); const share = (imgs.length || tabs.length) ? 0.45 : 0.85; const need = (() => { const s = 26; const cpl = Math.max(4, Math.floor(PW * 0.9 / (s * 0.56))); const ln = paras.reduce((n, t) => n + Math.max(1, Math.ceil(t.length / cpl)), 0); return (ln * s * 1.4 + 40) / PH; })();
+    const dense = !imgs.length && !tabs.length && txt.length > 500; const h = dense ? Math.min(0.88 * rest, Math.max(0.06, need)) : Math.min(share * rest, Math.max(0.06, need)); const o = cvNew('text', 0);
+    Object.assign(o, { x: 0.04, y, w: 0.92, h, size: fitSize(txt, PW * 0.9, PH * h - 20, L.tmax || 30, 12), text: txt, align: 'right', fill: L.tf === 'none' ? '' : (L.tf === 'light' ? COL.light : COL.grey) }); objs.push(o); y += h + GAP;
+  }
+  if (tabs.length) { const avail = Math.min(0.45, (0.975 - y) * (imgs.length ? 0.55 : 0.95)); const each = avail / tabs.length; for (const t of tabs) { const rows = t.rows; const h = Math.min(each, 0.012 + rows.length * 0.034); const o = cvNew('table', 0); Object.assign(o, { x: 0.03, y, w: 0.94, h, rows, size: 20 }); objs.push(o); y += h + GAP; } }
+  if (imgs.length) {
+    const n2 = imgs.length, cols = L.cols ? Math.min(L.cols, Math.max(1, n2)) : (n2 <= 1 ? 1 : n2 <= 4 ? 2 : n2 <= 9 ? 3 : 4), rws = Math.ceil(n2 / cols), areaH = Math.max(0.15, 0.975 - y), cw = (0.94 - GAP * (cols - 1)) / cols, ch = (areaH - GAP * (rws - 1)) / rws;
+    imgs.forEach((im, k) => { const o = cvNew('photo', 0); Object.assign(o, { x: 0.03 + (k % cols) * (cw + GAP), y: y + Math.floor(k / cols) * (ch + GAP), w: cw, h: ch, img: im, fit: L.fit || 'contain', r: 0 }); objs.push(o); });
+  }
+  applyTplCol(); return objs;
+}
+function relayoutBlock(b) { if (!b || !b.sem || !b.objs || b.objs.length !== b.semN) return false; const imgs = b.objs.filter(o => o.k === 'photo').map(o => o.img); b.objs = layoutSem(b.sem, imgs, b.tplId || ''); b.semN = b.objs.length; return true; }
+function relayoutAll() { let n = 0; (S.blocks || []).forEach(b => { if (relayoutBlock(b)) n++; }); return n; }
 const GENERIC = true;
 async function importOffice(file, only) {
   if (!file) return say('لم يتم اختيار ملف', 'err');
@@ -1634,33 +1655,17 @@ async function importOffice(file, only) {
   const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
   const fbBlocks = []; rep.perSlide = [];
   const fallbackPage = async (p, i, why) => {
-    const objs = []; const PW = pgW(), PH = pgH(), px = v => v / PH; const lines = (p.shapes || []).filter(s => s.ps && s.ps.length);
+    let objs = []; const PW = pgW(), PH = pgH(), px = v => v / PH; const lines = (p.shapes || []).filter(s => s.ps && s.ps.length);
     lines.sort((m, k) => ((m.g ? m.g.y : 0.5) - (k.g ? k.g.y : 0.5)) || ((k.g ? k.g.x : 0) - (m.g ? m.g.x : 0)));
     const seen = new Set(), paras = []; lines.forEach(s => s.ps.forEach(t => { t = String(t || '').trim(); if (t && !seen.has(t)) { seen.add(t); paras.push(t); } }));
     const pics = (p.pics || []).filter(q => !isWm(q) && !rep3(q) && !(q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5)); let got = 0, lost = 0;
     const imgs = []; for (const q of pics) { const im = await impBlobImg(z, q.path); if (im) { imgs.push(im); got++; } else lost++; }
     const tabs = (p.tables || []).filter(t => t.rows && t.rows.length);
-    let y = 0; const GAP = 0.012;
-    // title: first line
-    const title = paras.length ? paras.shift() : ''; if (title) { const o = cvNew('text', 0); Object.assign(o, { x: 0.02, y: 0.005, w: 0.96, h: 0.07, size: fitSize(title, PW * 0.94, PH * 0.07, 44, 20), bold: true, align: 'center', text: title }); objs.push(o); y = 0.085; }
-    const rest = 0.975 - y;
-    // text block
-    if (paras.length) {
-      const txt = paras.join('\n'); let share = (imgs.length || tabs.length) ? 0.45 : 0.85; const need = (() => { let s = 26; const cpl = Math.max(4, Math.floor(PW * 0.9 / (s * 0.56))); const ln = paras.reduce((n, t) => n + Math.max(1, Math.ceil(t.length / cpl)), 0); return (ln * s * 1.4 + 40) / PH; })();
-      const h = Math.min(share * rest, Math.max(0.06, need)); const o = cvNew('text', 0);
-      Object.assign(o, { x: 0.04, y, w: 0.92, h, size: fitSize(txt, PW * 0.9, PH * h - 20, 28, 12), text: txt, align: 'right', fill: '#f3efe6' }); objs.push(o); y += h + GAP;
-    }
-    // tables
-    if (tabs.length) { const avail = Math.min(0.45, (0.975 - y) * (imgs.length ? 0.55 : 0.95)); const each = avail / tabs.length; for (const t of tabs) { const rows = t.rows; const h = Math.min(each, 0.012 + rows.length * 0.034); const o = cvNew('table', 0); Object.assign(o, { x: 0.03, y, w: 0.94, h, rows, size: 20 }); objs.push(o); y += h + GAP; } }
-    // pictures: grid in remaining space
-    if (imgs.length) {
-      const n2 = imgs.length, cols = n2 <= 1 ? 1 : n2 <= 4 ? 2 : n2 <= 9 ? 3 : 4, rws = Math.ceil(n2 / cols), areaH = Math.max(0.15, 0.975 - y), cw = (0.94 - GAP * (cols - 1)) / cols, ch = (areaH - GAP * (rws - 1)) / rws;
-      imgs.forEach((im, k) => { const o = cvNew('photo', 0); Object.assign(o, { x: 0.03 + (k % cols) * (cw + GAP), y: y + Math.floor(k / cols) * (ch + GAP), w: cw, h: ch, img: im, fit: 'contain', r: 0 }); objs.push(o); });
-    }
+    const title = paras.length ? paras.shift() : ''; const sem = { title, paras: paras.slice(), tabs: tabs.map(t => ({ rows: t.rows })) }; objs = layoutSem(sem, imgs, '');
     if (title && !paras.length && !tabs.length && !imgs.length) { fbBlocks.push({ _i: i, id: 'b' + Date.now().toString(36) + i + 'd', type: 'divider', title: uniqueName(title.slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100 }); rep.pages++; rep.perSlide.push('صفحة ' + (i + 1) + ': صفحة عنوان فاصلة'); return true; }
     if (!objs.length) { rep.perSlide.push('صفحة ' + (i + 1) + ': فارغة في الملف الأصلي (لا نص ولا صور مدعومة)'); return false; }
     const id = 'b' + Date.now().toString(36) + i; const first = title || (lines[0] && lines[0].ps[0]) || '';
-    fbBlocks.push({ _i: i, id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs });
+    fbBlocks.push({ _i: i, id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs, sem, semN: objs.length });
     rep.pages++; rep.photos += got;
     rep.perSlide.push('صفحة ' + (i + 1) + ': تم استيرادها كصفحة حرة منسقة (عنوان ثم نص ثم جدول ثم صور بدون تداخل) (' + lines.length + ' نص، ' + (p.tables || []).length + ' جدول، ' + got + ' صورة' + (lost ? '، ' + lost + ' صورة بصيغة غير مدعومة (EMF/WMF) لم تظهر' : '') + ')' + (why ? ' - ' + why : ''));
     return true;
