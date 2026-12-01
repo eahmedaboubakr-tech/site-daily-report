@@ -5,7 +5,7 @@ async function ensureLib(n) {
   }
   return false;
 }
-const cleanTxt = v => String(v == null ? '' : v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+const cleanTxt = v => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
 /* ---------- exports ---------- */
 LIBS.JSZip = ['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'https://unpkg.com/jszip@3.10.1/dist/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'];
 // Rebuild the Office zip in the plain layout Office expects, and check every XML part is well formed.
@@ -94,4 +94,3 @@ function backup() { const b = new Blob([JSON.stringify(Object.assign({}, S, { _c
 document.getElementById('restoreF').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; try { S = JSON.parse(await f.text()); if (Array.isArray(S._contractors)) { CONTR = S._contractors; saveContr(); } if (S._lists && typeof S._lists === 'object') { LISTS = Object.assign({ roles: [], buildings: [] }, S._lists); saveLists(); } delete S._contractors; delete S._lists; normalize(); save(); renderAll(); toast('تم الاسترجاع'); } catch (e) { toast('الملف غير صالح'); } ev.target.value = ''; });
 
 /* ---------- default settings (template) ---------- */
-
