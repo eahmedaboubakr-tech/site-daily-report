@@ -415,11 +415,12 @@ function rtSlides(b) {
   const covered = {}; merges.forEach(m => { for (let r = m[0]; r < m[0] + m[2]; r++) for (let c = m[1]; c < m[1] + m[3]; c++) if (r !== m[0] || c !== m[1]) covered[r + ',' + c] = m; });
   const mg0 = {}; merges.forEach(m => mg0[m[0] + ',' + m[1]] = m);
   const rhG = Math.round(56 * fz * ((b.rowh || 100) / 100));
-  const rhFor = r => Math.round(56 * fz * (((b.rowhs && b.rowhs[r]) || b.rowh || 100) / 100));
+  const rhBase = r => Math.round(56 * fz * (((b.rowhs && b.rowhs[r]) || b.rowh || 100) / 100));
+  const rhMemo = {}, rhFor = r => { if (rhMemo[r] != null) return rhMemo[r]; const base = rhBase(r); let need = 0; const gr0 = grid[r] || []; for (let c = 0; c < nc; c++) { const tx = String(gr0[c] == null ? '' : gr0[c]); if (!tx) continue; const aw = Math.max(10, px[c] - 14), z = Math.round(15 * fz); let ln = 0; tx.split('\n').forEach(seg => { ln += Math.max(1, Math.ceil(seg.length * z * 0.58 / aw)); }); need = Math.max(need, ln * z * 1.3 + 6); } return (rhMemo[r] = Math.min(Math.max(base, Math.round(need)), base * 4)); };
   const rhSum = (r, rs) => { let s = 0; for (let k = 0; k < rs; k++) s += rhFor(r + k); return s; };
   const rowsOf = []; if (b.head) rowsOf.push({ hdr: 1, cells: b.hdr || [] }); grid.forEach((r, i) => rowsOf.push({ r: i, cells: r }));
   // group rows into pages, never splitting a rowspan group
-  const pages = []; let cur = [], h = 0; const maxH = H2 - 270 - 70;
+  const pages = []; let cur = [], h = 0; const maxH = (isLand() ? Hc() : H2) - 270 - 70;
   const rhOf = o => o.hdr ? rhG : rhFor(o.r);
   for (let i = 0; i < rowsOf.length; i++) {
     const o = rowsOf[i];
@@ -443,7 +444,8 @@ function rtSlides(b) {
       const x = 30 + 1020 - (numW + px.slice(0, c).reduce((a, v) => a + v, 0)) - w;
       const hh = rhSum(r, rs);
       const len = String(txt || '').length;
-      const size = Math.round((len > 70 ? 14 : len > 36 ? 17 : 22) * fz);
+      let size = Math.round((len > 70 ? 14 : len > 36 ? 17 : 22) * fz);
+      { const tx = String(txt || ''), aw = Math.max(10, w - 12); const fits = z => { let ln = 0; tx.split('\n').forEach(seg => { ln += Math.max(1, Math.ceil(seg.length * z * 0.58 / aw)); }); return ln * z * 1.3 <= hh - 4; }; while (size > 9 && !fits(size)) size--; }
       const e1 = R(x, y, w, hh, { fill: o.fill || '#fff', line }); e1.tc = 1; s.els.push(e1);
       const e2 = T(x + 4, y, w - 8, hh, txt, { size, bold: !!o.bold, color: o.color || '#222', align: o.al || 'center' }); if (o.i || o.u) e2.runs = [{ t: String(txt || ''), b: !!o.bold, i: !!o.i, u: !!o.u }]; e2.tc = 1; e2.cell = JSON.stringify([b.id, r, c]); s.els.push(e2);
     };
