@@ -100,12 +100,13 @@ function buildCustomBands() {
     '<div class="row"><button class="dark" onclick="backup()">نسخة احتياطية</button>' +
     '<button class="dark" onclick="document.getElementById(\'restoreF\').click()">استرجاع</button>' +
     '</div>');
-  customGroup(fi, 'حفظ', '<div class="row"><button onclick="saveReport()">💾 حفظ التقرير</button><button onclick="organizePages()">✨ تنظيم الصفحات</button><button onclick="cvFixAll()" title="صور متساوية والنصوص والجداول تحتها في كل الصفحات">✨ تنسيق كل الصفحات</button><button class="dark" onclick="resetReport()">🗑 مسح التقرير الحالي</button><span style="font-size:11px;color:#888;align-self:center">إصدار <b id="verNo"></b></span></div>');
+  customGroup(fi, 'حفظ', '<div class="row"><button onclick="saveReport()">💾 حفظ التقرير</button><button onclick="organizePages()">✨ تنظيم الصفحات</button><button onclick="cvFixAll()" title="صور متساوية والنصوص والجداول تحتها في كل الصفحات">✨ تنسيق كل الصفحات</button><button class="dark" onclick="resetReport()">🗑 مسح التقرير الحالي</button><button style="background:#2a7de1;color:#fff;font-weight:bold" onclick="refreshApp()" title="تحميل أحدث نسخة من البرنامج مع الاحتفاظ بتقاريرك">🔄 تحديث البرنامج</button><span style="font-size:11px;color:#888;align-self:center">إصدار <b id="verNo"></b></span></div>');
   { const g = customGroup(fi, 'لوحات', '<div class="row" id="pnlrow"></div>'), row = g.querySelector('#pnlrow'); FILE_PANELS.forEach(([id, nm]) => { const b = document.createElement('button'); b.className = 'sm pnlbtn'; b.dataset.p = id; b.textContent = nm + ' ▾'; b.onclick = e => { e.stopPropagation(); togglePanel(id); }; row.appendChild(b); }); }
   { const pop = document.createElement('div'); pop.id = 'filepop'; pop.innerHTML = '<div class="ph"><span class="pt"></span><button class="sm" onclick="closePanel()">×</button></div><div class="pb"></div>'; document.body.appendChild(pop); pop.addEventListener('click', e => e.stopPropagation()); document.addEventListener('click', () => closePanel()); }
+  customGroup($('band-design'), 'الشعارات', '<div class="row"><button style="background:#b8a58c;font-weight:bold" onclick="openLogos()">🏷️ الشعارات (إضافة / حذف / ترتيب / حجم / طريقة العرض)</button></div>');
   { const g = customGroup($('band-design'), 'القوالب (لكل الصفحات، أو للصفحة الحالية فقط)', '<div class="row" id="tplrow"></div>'); window.buildTplRow = () => { const row = $('tplrow'); if (!row) return; row.innerHTML = ''; const cur = (S.settings || {}).tplId || 'classic'; { const lb = document.createElement('label'); lb.style.cssText = 'font-size:12px;white-space:nowrap;margin-inline-end:8px'; lb.innerHTML = '<input type="checkbox" id="tplcur"> للصفحة الحالية فقط'; row.appendChild(lb); } allTpls().forEach(t => { const b = document.createElement('button'); b.className = 'sm tplchip' + (t.id === cur ? ' on' : ''); b.title = t.user ? 'قالب محفوظ (كليك يمين للحذف)' : t.name; b.innerHTML = '<span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:' + t.bar + ';border:1px solid #0003;vertical-align:middle"></span><span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:' + t.col.sand + ';vertical-align:middle;margin-inline:3px"></span>' + t.name; b.onclick = () => (($('tplcur') || {}).checked ? tplApplyPage(t.id) : tplApply(t.id)); if (t.user) b.oncontextmenu = e => { e.preventDefault(); askConfirm('حذف القالب «' + t.name + '»؟', 'حذف').then(v => { if (v) tplDelete(t.id); }); }; row.appendChild(b); }); const sv = document.createElement('button'); sv.className = 'sm'; sv.textContent = '＋ حفظ تنسيقي كقالب'; sv.onclick = tplSaveCurrent; row.appendChild(sv); }; buildTplRow(); }
   customGroup($('band-home'), 'إجراءات سريعة',
-    '<div class="row"><button style="background:#2e7d4f;color:#fff;font-weight:bold" onclick="cvFixAll()">✨ تنسيق كل الصفحات تلقائياً</button><button onclick="pasteDlg(\'\')">📋 لصق</button>' +
+    '<div class="row"><button style="background:#b8a58c;font-weight:bold" onclick="openLogos()">🏷️ الشعارات</button><button style="background:#2e7d4f;color:#fff;font-weight:bold" onclick="cvFixAll()">✨ تنسيق كل الصفحات تلقائياً</button><button onclick="pasteDlg(\'\')">📋 لصق</button>' +
     '<button class="dark" onclick="document.getElementById(\'xlLink\').click()">🔗 ربط Excel</button></div>' +
     '<div class="hint">تعديل النص: ضغطة مزدوجة عليه داخل الصفحة. خيارات الصفحة: تبويب "الصفحة" أو رايت-كليك على المصغرة.</div>');
   const ph = document.createElement('div');
@@ -216,7 +217,12 @@ function renderThumbs(slides) {
     mini.appendChild(sle);
     const nm = document.createElement('div'); nm.className = 'tht'; nm.textContent = slideLabel(sl, i, slides.length);
     b.appendChild(num); b.appendChild(mini); b.appendChild(nm);
-    b.onclick = () => select(i, true);
+    b.onclick = ev => {
+      const k = SLIDE_KEYS[i];
+      if (ev && (ev.ctrlKey || ev.metaKey || window.MMODE)) { if (MSEL.has(k)) MSEL.delete(k); else { if (!MSEL.size && SEL !== i && SLIDE_KEYS[SEL]) MSEL.add(SLIDE_KEYS[SEL]); MSEL.add(k); } SEL = i; paintSel(); paintMs(); return; }
+      if (ev && ev.shiftKey) { const a0 = Math.min(SEL, i), b0 = Math.max(SEL, i); MSEL.clear(); for (let j = a0; j <= b0; j++) MSEL.add(SLIDE_KEYS[j]); paintMs(); return; }
+      MSEL.clear(); select(i, true); paintMs();
+    };
     b.oncontextmenu = ev => { ev.preventDefault(); SEL = i; paintSel(); ctxPageMenu(ev, i); };
     b.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; });
     b.addEventListener('dragover', ev => ev.preventDefault());
@@ -486,3 +492,76 @@ activateTab('page');
 ;(function(){ try { const wp = document.getElementById('workpane'), h = wp && wp.querySelector('.wph'); if (!h) return; h.style.cursor = 'pointer'; const lab = h.textContent; const sync = () => { h.textContent = (wp.classList.contains('min') ? '▲ ' : '▼ ') + lab; }; h.addEventListener('click', () => { if (window.innerWidth <= 820) { wp.classList.toggle('min'); sync(); setTimeout(() => { try { fitSlides(); } catch (e) { } }, 50); } }); if (window.innerWidth <= 820) wp.classList.add('min'); sync(); } catch (e) { } })();
 
 setTimeout(function(){ try { if (typeof cvMigrateOld === 'function') cvMigrateOld(); } catch (e) { } }, 2500);
+
+/* ---- multi-select of pages (Ctrl/Shift click, select-all, multi mode) ---- */
+window.MSEL = new Set(); window.MMODE = false;
+(function () {
+  const _rt = renderThumbs; renderThumbs = function (s) { _rt(s); paintMs(); };
+  const bar = document.createElement('div'); bar.id = 'msbar';
+  bar.style.cssText = 'position:fixed;left:6px;bottom:44px;z-index:8000;background:#fff;border:2px solid #b8a58c;border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 2px 10px #0004;direction:rtl;font-size:13px;max-width:150px';
+  document.body.appendChild(bar);
+  window.paintMs = function () {
+    const th = document.getElementById('thumbs'); if (!th) return;
+    [...MSEL].forEach(k => { if (SLIDE_KEYS.indexOf(k) < 0) MSEL.delete(k); });
+    [...th.children].forEach((b, i) => { const on = MSEL.has(SLIDE_KEYS[i]); b.style.outline = on ? '3px solid #2a7de1' : ''; b.style.background = on ? '#2a7de122' : ''; });
+    const n = MSEL.size, bt = 'style="padding:6px 8px;border:1px solid #bbb;border-radius:6px;background:#f6f1e8;cursor:pointer;font-size:13px"';
+    bar.innerHTML = '<button ' + bt + ' onclick="msAll()">☑ تحديد الكل</button><button ' + bt.replace('#f6f1e8', window.MMODE ? '#cfe3ff' : '#f6f1e8') + ' onclick="MMODE=!MMODE;paintMs()">' + (window.MMODE ? '✔ وضع التحديد المتعدد' : '☐ تحديد متعدد') + '</button>' +
+      (n ? '<div style="text-align:center;font-weight:700;color:#2a7de1">محدد: ' + n + ' صفحة</div><button ' + bt + ' onclick="msFormat()">✨ تنسيق المحدد</button><button ' + bt + ' onclick="msHide()">🚫 إخفاء المحدد</button><button ' + bt.replace('#f6f1e8', '#f6d5d0') + ' onclick="msDel()">🗑 حذف المحدد</button><button ' + bt + ' onclick="MSEL.clear();paintMs()">إلغاء التحديد</button>' : '');
+  };
+  window.msAll = function () { MSEL.clear(); SLIDE_KEYS.forEach(k => { if (k) MSEL.add(k); }); paintMs(); };
+  const blks = () => [...MSEL].filter(k => k.indexOf('b:') === 0).map(k => (S.blocks || []).find(x => 'b:' + x.id === k)).filter(Boolean);
+  window.msFormat = function () { let c = 0; blks().forEach(b => { try { if (b.type === 'canvas' && fixImportedCanvas(b)) c++; } catch (e) { } }); if (c) { save(); renderAll(); toast('تم تنسيق ' + c + ' صفحة'); } else toast('لا توجد صفحات حرة (صور وجداول) ضمن المحدد'); };
+  window.msHide = function () { S.settings.off = S.settings.off || {}; let c = 0; [...MSEL].forEach(k => { if (k !== 'cover') { S.settings.off[k] = true; c++; } }); save(); renderAll(); toast('تم إخفاء ' + c + ' صفحة'); };
+  window.msDel = async function () {
+    const bs = blks(), skipped = MSEL.size - bs.length; if (!bs.length) return toast('الحذف المتعدد يعمل على الصفحات الحرة والأقسام. اختر صفحات منها.');
+    if (!await askConfirm('حذف ' + bs.length + ' صفحة؟' + (skipped ? ' (' + skipped + ' صفحة ثابتة مثل الغلاف أو الختام لن تُحذف)' : '') + ' يمكنك التراجع بزر للخلف.', 'حذف')) return;
+    bs.forEach(b => { const j = S.blocks.indexOf(b); if (j >= 0) S.blocks.splice(j, 1); });
+    MSEL.clear(); save(); renderAll(); toast('تم حذف ' + bs.length + ' صفحة');
+  };
+  document.addEventListener('keydown', ev => {
+    const t = ev.target; if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') { ev.preventDefault(); msAll(); }
+    else if (ev.key === 'Escape' && MSEL.size) { MSEL.clear(); paintMs(); }
+  });
+  paintMs();
+})();
+
+/* ---- object shortcuts on free pages: arrows nudge, Delete, Ctrl+C/X/V/D ---- */
+document.addEventListener('keydown', ev => {
+  const t = ev.target; if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (typeof CVSEL === 'undefined' || !CVSEL) return; const o = cvObj(CVSEL.b, CVSEL.id); if (!o) return; const bid = CVSEL.b, id = CVSEL.id, mod = ev.ctrlKey || ev.metaKey, k = ev.key;
+  const done = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  if (!mod && /^Arrow/.test(k)) { done(); const st = ev.shiftKey ? 0.05 : 0.01; if (k === 'ArrowLeft') o.x -= st; else if (k === 'ArrowRight') o.x += st; else if (k === 'ArrowUp') o.y -= st; else o.y += st; const b = cvBlk(bid); if (b && o.k === 'photo') b.autoPh = false; save(); renderPreview(); }
+  else if (!mod && (k === 'Delete' || k === 'Backspace')) { done(); cvDel(bid, id); toast('تم حذف العنصر (Ctrl+Z للتراجع)'); }
+  else if (mod && k.toLowerCase() === 'c') { done(); CTXCLIP = JSON.parse(JSON.stringify(o)); toast('تم النسخ'); }
+  else if (mod && k.toLowerCase() === 'x') { done(); CTXCLIP = JSON.parse(JSON.stringify(o)); cvDel(bid, id); toast('تم القص'); }
+  else if (mod && k.toLowerCase() === 'v') { if (!CTXCLIP) return; done(); const b = cvBlk(bid), c = JSON.parse(JSON.stringify(CTXCLIP)); c.id = cvId(); c.x += 0.03; c.y += 0.03; b.objs.push(c); CVSEL = { b: bid, id: c.id }; save(); renderAll(); }
+  else if (mod && k.toLowerCase() === 'd') { done(); cvDup(bid, id); }
+  else if (mod && k.toLowerCase() === 'a') { done(); msAll(); }
+}, true);
+
+/* ---- logos: one visible entry point (jumps to the logo card and highlights it) ---- */
+window.openLogos = function () {
+  let i = SLIDE_KEYS.indexOf('end'); if (i < 0) i = SLIDE_KEYS.indexOf('toc');
+  if (i < 0) { S.settings.noEnd = false; save(); renderAll(); i = SLIDE_KEYS.indexOf('end'); }
+  if (i < 0) return toast('تعذر فتح لوحة الشعارات');
+  select(i, true);
+  setTimeout(function () {
+    const sm = [...document.querySelectorAll('#wpbody summary')].find(s => s.textContent.includes('الشعارات وتنسيقها')); if (!sm) return toast('لوحة الشعارات غير موجودة في هذه الصفحة');
+    const d = sm.closest('details'); if (d) d.open = true; (d || sm).scrollIntoView({ block: 'start' });
+    const o = (d || sm).style.outline; (d || sm).style.outline = '4px solid #2a7de1'; setTimeout(function () { (d || sm).style.outline = o; }, 3500);
+  }, 150);
+};
+document.addEventListener('dblclick', ev => {
+  const w = ev.target.closest && ev.target.closest('.slidewrap'); if (!w || ev.target.closest('[data-oid],[data-cell],.cvh') || ev.target.isContentEditable) return;
+  const r = w.getBoundingClientRect(); if ((ev.clientY - r.top) / r.height < 0.12) openLogos();
+});
+
+window.refreshApp = async function () {
+  try { if (typeof save === 'function') save(); } catch (e) { }
+  toast('جاري تحميل أحدث نسخة... تقاريرك محفوظة');
+  try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch (e) { }
+  try { if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.unregister())); } } catch (e) { }
+  setTimeout(function () { location.replace(location.pathname + '?r=' + Date.now()); }, 400);
+};
+(function () { const b = document.createElement('button'); b.textContent = '🔄 تحديث'; b.title = 'تحميل أحدث نسخة من البرنامج (التقارير تبقى محفوظة)'; b.style.cssText = 'position:fixed;top:4px;left:200px;z-index:8001;background:#2a7de1;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer'; b.onclick = refreshApp; document.body.appendChild(b); })();
