@@ -1801,4 +1801,21 @@ function marginK() { const m = mgS(), pw = pgW(), ph = pgH(), px = 1 / (ipp() * 
 function cvAttach(slideEl, sl) {
   const bid = sl.cv, A = CVA(), mk = marginK(); let drag = null;
   const els = id => [...slideEl.querySelectorAll('[data-oid="' + id + '"]')];
-  const paint = () => { slideEl.querySelectorAll('.cvh').forEach(h => h.remove()); slideEl.querySelectorAll('[data-oid]').forEach(e => { e.style.outline = ''; e.style.touchAction = ''; }); if (!CVSEL || CVSEL.b !== bid) return; const o = cvObj(bid, CVSEL.id); if (!o) return; const L = els(o.id); if (!L.length) return; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; L.forEach(e => { e.style.outline = '4px dashed #2a7de1'; e.style.touchAction = 'none'; x1 = Math.min(x1, e.offsetLeft); y1 = Math.min(y1, e.offsetTop); x2 = Math.max(x2, e.offsetLeft + e.offsetWidth); y2 = Math.max(y2, e.offsetTop + e.offsetHeight); }); const h = document.createElement('div'); h.className = 'cvh'; h.dataset.handle = o.id; h.style.cssText = 'position:absolute;width:70px;height:70px;background:#2a7de1;border:5px solid #fff;border-radius:50%;z-index:99;touch-action:none;left:' + (x2 - 35) + 'px;t
+  const paint = () => { slideEl.querySelectorAll('.cvh').forEach(h => h.remove()); slideEl.querySelectorAll('[data-oid]').forEach(e => { e.style.outline = ''; e.style.touchAction = ''; }); if (!CVSEL || CVSEL.b !== bid) return; const o = cvObj(bid, CVSEL.id); if (!o) return; const L = els(o.id); if (!L.length) return; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; L.forEach(e => { e.style.outline = '4px dashed #2a7de1'; e.style.touchAction = 'none'; x1 = Math.min(x1, e.offsetLeft); y1 = Math.min(y1, e.offsetTop); x2 = Math.max(x2, e.offsetLeft + e.offsetWidth); y2 = Math.max(y2, e.offsetTop + e.offsetHeight); }); const h = document.createElement('div'); h.className = 'cvh'; h.dataset.handle = o.id; h.style.cssText = 'position:absolute;width:70px;height:70px;background:#2a7de1;border:5px solid #fff;border-radius:50%;z-index:99;touch-action:none;left:' + (x2 - 35) + 'px;top:' + (y2 - 35) + 'px'; slideEl.appendChild(h); };
+  const sc = () => slideEl.getBoundingClientRect().width / pgW();
+  slideEl.addEventListener('pointerdown', ev => {
+    const hd = ev.target.closest('.cvh'), t = ev.target.closest('[data-oid]'); if (ev.target.isContentEditable) return;
+    if (hd) { const o = cvObj(bid, CVSEL.id); drag = { m: 'r', x: ev.clientX, y: ev.clientY, o, w: o.w, h: o.h }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if (t) { const id = t.dataset.oid; const was = CVSEL && CVSEL.b === bid && CVSEL.id === id; CVSEL = { b: bid, id }; paint(); if (!was) { renderEditor(); return; } const o = cvObj(bid, id); drag = { m: 'm', x: ev.clientX, y: ev.clientY, o, ox: o.x, oy: o.y, L: els(id), moved: false }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
+    if (CVSEL && CVSEL.b === bid) { CVSEL = null; paint(); renderEditor(); }
+  });
+  slideEl.addEventListener('pointermove', ev => {
+    if (!drag) return; const k = sc() * mk, dx = (ev.clientX - drag.x) / k, dy = (ev.clientY - drag.y) / k; drag.moved = true;
+    if (drag.m === 'm') { drag.o.x = drag.ox + dx / A.w; drag.o.y = drag.oy + dy / A.h; drag.L.forEach(e => { e.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
+    else { drag.o.w = Math.max(0.03, drag.w + dx / A.w); drag.o.h = Math.max(0.02, drag.h + dy / A.h); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
+  });
+  const end = () => { if (!drag) return; const d = drag; drag = null; if (d.moved) { save(); renderAll(); } };
+  slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
+  slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
+  paint();
+}
