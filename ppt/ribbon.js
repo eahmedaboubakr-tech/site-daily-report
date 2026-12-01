@@ -72,6 +72,7 @@ function buildCustomBands() {
   ph.id = 'pagehint'; ph.className = 'hint'; ph.style.padding = '10px';
   ph.textContent = 'خصائص الصفحة المفتوحة وخياراتها تظهر في اللوحة على اليمين. النصوص داخل الصفحة تُعدّل بالضغط المزدوج عليها مباشرة.';
   $('band-page').appendChild(ph);
+  { const ib = document.createElement('div'); ib.id = 'wpimp'; ib.style.cssText = 'padding:6px 0 8px;border-bottom:1px solid #eee3d0;margin-bottom:6px'; ib.innerHTML = '<div class="hint" style="font-weight:700">استيراد</div><div class="row" style="display:flex;gap:4px;flex-wrap:wrap"><button class="sm" onclick="$(\'xlLink\').click()">📊 Excel</button><button class="sm" onclick="pasteDlg(\'\')">📋 لصق جدول</button><button class="sm" onclick="$(\'impF\').click()">⬇️ PPTX / Word</button><button class="sm" onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ صورة</button></div>'; $('wpbody').appendChild(ib); }
   { const h2 = document.createElement('div'); h2.id = 'wphint'; h2.className = 'hint'; h2.style.padding = '10px'; h2.textContent = 'لا توجد خصائص لهذه الصفحة. استخدم القائمة اليمنى (رايت-كليك) على المصغرة.'; h2.style.display = 'none'; $('wpbody').appendChild(h2); }
 }
 
@@ -309,6 +310,18 @@ function ctxTemplateMenu(ev, k) {
   const items = [['⬜ صفحة فارغة', () => addAfter(k, 'blank')]]; Object.keys(TEMPLATES).forEach(tk => items.push(['📄 ' + TEMPLATES[tk].n, () => addAfter(k, tk)]));
   ctxMenu(ev, items);
 }
+function uploadImgTo(k) {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true;
+  f.onchange = async () => {
+    const files = [...f.files]; if (!files.length) return;
+    if (k === 'cover') return setImg('settings.hero', files[0]);
+    const bi = k && k.indexOf('b:') === 0 ? (S.blocks || []).findIndex(x => 'b:' + x.id === k) : -1, b = bi >= 0 ? S.blocks[bi] : null;
+    if (b && b.type === 'canvas') return cvPhotos(b.id, files);
+    if (b && b.type === 'photos') return addPhotos('blocks.' + bi + '.photos', files);
+    toast('هذه الصفحة لا تقبل صوراً مباشرة. أضف "صفحة حرة" أو "عنوان وصور" ثم ارفع الصورة فيها.');
+  };
+  f.click();
+}
 function ctxPageMenu(ev, i) {
   const k = SLIDE_KEYS[i];
   const items = [];
@@ -338,7 +351,12 @@ function ctxPageMenu(ev, i) {
     items.push('-');
   }
   items.push(['➕ صفحة جديدة بعد هذه (اختر القالب)...', () => setTimeout(() => ctxTemplateMenu(ev, k), 0)]);
-  items.push(['📋 لصق قسم من الحافظة', () => pasteDlg('')]);
+  items.push('-');
+  items.push(['🖼️ رفع صورة إلى هذه الصفحة...', () => uploadImgTo(k)]);
+  items.push(['📊 استيراد من Excel (جزء / ربط)...', () => $('xlLink').click()]);
+  items.push(['📋 لصق جدول من الحافظة', () => pasteDlg('')]);
+  items.push(['⬇️ استيراد PPTX / Word...', () => $('impF').click()]);
+  items.push('-');
   items.push(['➕ إضافة قسم جديد', () => activateTab('insert')]);
   items.push(['⇅ ترتيب الصفحات', () => activateTab('order')]);
   ctxMenu(ev, items);
