@@ -98,6 +98,29 @@ function rangeRich(wb, sheetName, sel) {
   for (let c = sel.c1; c <= sel.c2; c++) { const cd = (ws['!cols'] || [])[c]; colw.push(cd && cd.wch ? Math.round(cd.wch * 8) : 80); }
   return tidyGrid(grid, {}, merges, colw);
 }
+/* Wide sheet -> offer landscape for the whole report (same in preview, PPTX, Word, PDF).
+   Excel's own page orientation for the sheet wins when present; otherwise the sheet's shape decides. */
+let _xlOrient = null;
+async function sheetOrient(buf, sheetName) {
+  try {
+    if (!(await ensureLib('JSZip'))) return null;
+    const zip = await JSZip.loadAsync(buf), rd = async q => { const f = zip.file(q); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+    const wbx = await rd('xl/workbook.xml'), rels = await rd('xl/_rels/workbook.xml.rels'); if (!wbx || !rels) return null;
+    const sh = [...wbx.getElementsByTagName('sheet')].find(e => e.getAttribute('name') === sheetName); if (!sh) return null;
+    const rel = [...rels.getElementsByTagName('Relationship')].find(e => e.getAttribute('Id') === sh.getAttribute('r:id')); if (!rel) return null;
+    const t = rel.getAttribute('Target').replace(/^\//, ''), sx = await rd(t.startsWith('xl/') ? t : 'xl/' + t); if (!sx) return null;
+    const ps = sx.getElementsByTagName('pageSetup')[0]; const o = ps && ps.getAttribute('orientation');
+    return o === 'landscape' || o === 'portrait' ? o : null;
+  } catch (e) { return null; }
+}
+function offerLandscape(w, h) {
+  try {
+    const hint = _xlOrient; _xlOrient = null;
+    if (S.settings.orient === 'l' || hint === 'portrait') return;
+    if (hint !== 'landscape' && !(w > 0 && h > 0 && w / h >= 1.25)) return;
+    if (window.confirm('الجدول عريض (شكل أفقي). تحويل التقرير كله إلى وضع عرضي (Landscape) ليظهر بحجمه الصحيح؟')) { S.settings.orient = 'l'; save(); renderAll(); }
+  } catch (e) { console.error(e); }
+}
 function applyRichRange(tp, link) {
   if (!tp || !tp.grid || !tp.grid.length) { say('الجزء المحدد فارغ. اختر جزءاً فيه بيانات.', 'err'); return 0; }
   const nz = v => String(v == null ? '' : v).trim();
@@ -116,6 +139,7 @@ function applyRichRange(tp, link) {
     if (link) link.blockId = id; openSet.add('b_' + id);
   }
   save(); hCapture(); renderAll();
+  offerLandscape((tp.colw || []).reduce((a, b) => a + b, 0), (grid.length + 1) * 22);
   return grid.length;
 }
 async function rangePick(f, defTarget) {
@@ -162,9 +186,10 @@ async function rangePick(f, defTarget) {
   box.querySelector('#rpX').onclick = () => box.remove();
   box.querySelector('#rpWhole').onclick = async () => { box.remove(); await importFile('sheet', new File([b64dec(b64)], f.name)); };
   box.querySelector('#rpMap').onclick = async () => { box.remove(); await openMapper(new File([b64dec(b64)], f.name), defTarget === 'qty' ? 'qty' : 'labor'); };
-  box.querySelector('#rpGo').onclick = () => {
+  box.querySelector('#rpGo').onclick = async () => {
     const s = parseA1(box.querySelector('#rpRange').value) || sel;
     if (!s) return toast('اختر جزءاً من القائمة أو اكتب نطاقاً يدوياً');
+    try { _xlOrient = await sheetOrient(abuf, wb.SheetNames[+box.querySelector('#rpSheet').value]); } catch (e) { _xlOrient = null; }
     const target = box.querySelector('#rpTarget').value, linked = box.querySelector('#rpLink').checked;
     const link = linked ? { file: f.name, b64, sheet: wb.SheetNames[+box.querySelector('#rpSheet').value], sel: s, target } : null;
     const n = target === 'newtable' ? applyRichRange(rangeRich(wb, wb.SheetNames[+box.querySelector('#rpSheet').value], s), link) : applyRange(subGrid(grid, s), target, link);
@@ -389,21 +414,23 @@ function rtSlides(b) {
   const px = colw.map(w => Math.max(30, Math.round(tw * w / sum)));
   const covered = {}; merges.forEach(m => { for (let r = m[0]; r < m[0] + m[2]; r++) for (let c = m[1]; c < m[1] + m[3]; c++) if (r !== m[0] || c !== m[1]) covered[r + ',' + c] = m; });
   const mg0 = {}; merges.forEach(m => mg0[m[0] + ',' + m[1]] = m);
-  const rh = Math.round(56 * fz * ((b.rowh || 100) / 100));
+  const rhG = Math.round(56 * fz * ((b.rowh || 100) / 100));
+  const rhFor = r => Math.round(56 * fz * (((b.rowhs && b.rowhs[r]) || b.rowh || 100) / 100));
+  const rhSum = (r, rs) => { let s = 0; for (let k = 0; k < rs; k++) s += rhFor(r + k); return s; };
   const rowsOf = []; if (b.head) rowsOf.push({ hdr: 1, cells: b.hdr || [] }); grid.forEach((r, i) => rowsOf.push({ r: i, cells: r }));
   // group rows into pages, never splitting a rowspan group
   const pages = []; let cur = [], h = 0; const maxH = H2 - 270 - 70;
-  const rhOf = o => rh;
+  const rhOf = o => o.hdr ? rhG : rhFor(o.r);
   for (let i = 0; i < rowsOf.length; i++) {
     const o = rowsOf[i];
     if (o.r != null && mg0[o.r + ',0'] == null) { }
     let need = rhOf(o);
     // if a merge starts at this row, it needs rs rows
     let spanRows = 0; merges.forEach(m => { if (o.r != null && m[0] === o.r) spanRows = Math.max(spanRows, m[2]); });
-    if (spanRows > 1) need = rh * spanRows;
+    if (spanRows > 1) need = rhSum(o.r, spanRows);
     if (cur.length && h + need > maxH) { pages.push(cur); cur = []; h = 0; }
     cur.push(o); h += rhOf(o);
-    if (spanRows > 1) { for (let k = 1; k < spanRows && i + 1 < rowsOf.length; k++) { i++; cur.push(rowsOf[i]); h += rh; } }
+    if (spanRows > 1) { for (let k = 1; k < spanRows && i + 1 < rowsOf.length; k++) { i++; cur.push(rowsOf[i]); h += rhOf(rowsOf[i]); } }
   }
   if (cur.length) pages.push(cur);
   return pages.map((prows, pi) => {
@@ -414,31 +441,31 @@ function rtSlides(b) {
       const m = mg0[r + ',' + c], rs = m ? m[2] : 1, cs = m ? m[3] : 1;
       let w = 0; for (let k = c; k < Math.min(nc, c + cs); k++) w += px[k];
       const x = 30 + 1020 - (numW + px.slice(0, c).reduce((a, v) => a + v, 0)) - w;
-      const hh = rh * rs;
+      const hh = rhSum(r, rs);
       const len = String(txt || '').length;
       const size = Math.round((len > 70 ? 14 : len > 36 ? 17 : 22) * fz);
       const e1 = R(x, y, w, hh, { fill: o.fill || '#fff', line }); e1.tc = 1; s.els.push(e1);
-      const e2 = T(x + 4, y, w - 8, hh, txt, { size, bold: !!o.bold, color: o.color || '#222', align: o.al || 'center' }); e2.tc = 1; e2.cell = JSON.stringify([b.id, r, c]); s.els.push(e2);
+      const e2 = T(x + 4, y, w - 8, hh, txt, { size, bold: !!o.bold, color: o.color || '#222', align: o.al || 'center' }); if (o.i || o.u) e2.runs = [{ t: String(txt || ''), b: !!o.bold, i: !!o.i, u: !!o.u }]; e2.tc = 1; e2.cell = JSON.stringify([b.id, r, c]); s.els.push(e2);
     };
     prows.forEach((o, ri) => {
       if (o.hdr) {
         let x = 30 + 1020;
-        if (num) { x -= numW; const e1 = R(x, y, numW, rh, { fill: hdrFill, line }); e1.tc = 1; s.els.push(e1); const e2 = T(x, y, numW, rh, 'م', { size: Math.round(22 * fz), bold: true, color: isDark(hdrFill) ? '#fff' : '#222' }); e2.tc = 1; s.els.push(e2); }
-        for (let c = 0; c < nc; c++) { const w = px[c]; x -= w; const e1 = R(x, y, w, rh, { fill: hdrFill, line }); e1.tc = 1; s.els.push(e1); const e2 = T(x + 4, y, w - 8, rh, (b.hdr || [])[c] || '', { size: Math.round(22 * fz), bold: true, color: isDark(hdrFill) ? '#fff' : '#222' }); e2.tc = 1; e2.cell = JSON.stringify([b.id, -1, c]); s.els.push(e2); }
-        y += rh; return;
+        if (num) { x -= numW; const e1 = R(x, y, numW, rhG, { fill: hdrFill, line }); e1.tc = 1; s.els.push(e1); const e2 = T(x, y, numW, rhG, 'م', { size: Math.round(22 * fz), bold: true, color: isDark(hdrFill) ? '#fff' : '#222' }); e2.tc = 1; s.els.push(e2); }
+        for (let c = 0; c < nc; c++) { const w = px[c]; x -= w; const e1 = R(x, y, w, rhG, { fill: hdrFill, line }); e1.tc = 1; s.els.push(e1); const e2 = T(x + 4, y, w - 8, rhG, (b.hdr || [])[c] || '', { size: Math.round(22 * fz), bold: true, color: isDark(hdrFill) ? '#fff' : '#222' }); e2.tc = 1; e2.cell = JSON.stringify([b.id, -1, c]); s.els.push(e2); }
+        y += rhG; return;
       }
       const r = o.r, bodyIdx = r;
       if (num) {
         const x = 30 + 1020 - numW;
-        const e1 = R(x, y, numW, rh, { fill: bodyIdx % 2 && zOn ? '#f3f1ed' : '#fff', line }); e1.tc = 1; s.els.push(e1);
-        const e2 = T(x, y, numW, rh, String(r + 1), { size: Math.round(20 * fz), color: '#222' }); e2.tc = 1; s.els.push(e2);
+        const e1 = R(x, y, numW, rhFor(r), { fill: bodyIdx % 2 && zOn ? '#f3f1ed' : '#fff', line }); e1.tc = 1; s.els.push(e1);
+        const e2 = T(x, y, numW, rhFor(r), String(r + 1), { size: Math.round(20 * fz), color: '#222' }); e2.tc = 1; s.els.push(e2);
       }
       for (let c = 0; c < nc; c++) {
         if (covered[r + ',' + c]) continue;
         const cs = st[r + ',' + c] || {};
-        drawCell(r, c, grid[r][c], { fill: cs.fill || (bodyIdx % 2 && zOn ? '#f3f1ed' : '#fff'), bold: cs.b, al: cs.al, color: cs.fill && isDark(cs.fill) ? '#fff' : '#222' });
+        drawCell(r, c, grid[r][c], { fill: cs.fill || (bodyIdx % 2 && zOn ? '#f3f1ed' : '#fff'), bold: cs.b, i: cs.i, u: cs.u, al: cs.al, color: cs.fill && isDark(cs.fill) ? '#fff' : '#222' });
       }
-      y += rh;
+      y += rhFor(r);
     });
     headerEls(s); return s;
   });
@@ -605,6 +632,9 @@ function tcMerge(i) { const b = S.blocks[i], g = tcRange(); if (!g || (g.r1 === 
 function tcUnmerge(i) { const b = S.blocks[i], g = tcRange(); if (!g) return toast('حدد الخلية المدموجة'); b.merges = (b.merges || []).filter(m => !(m[0] < g.r2 + 1 && m[0] + m[2] > g.r1 && m[1] < g.c2 + 1 && m[1] + m[3] > g.c1)); save(); renderAll(); }
 function tcEachAnchor(b, fn) { const g = tcRange(); if (!g) return toast('حدد خلايا أولاً'); const cov = {}; (b.merges || []).forEach(m => { for (let r = m[0]; r < m[0] + m[2]; r++) for (let c = m[1]; c < m[1] + m[3]; c++) if (r !== m[0] || c !== m[1]) cov[r + ',' + c] = 1; }); for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { if (cov[r + ',' + c]) continue; const k = r + ',' + c; b.st[k] = b.st[k] || {}; fn(b.st[k], k); if (!Object.keys(b.st[k]).length) delete b.st[k]; } save(); renderAll(); }
 function tcBold(i) { const b = S.blocks[i]; tcEachAnchor(b, s => { if (s.b) delete s.b; else s.b = 1; }); }
+function tcItal(i) { const b = S.blocks[i]; tcEachAnchor(b, s => { if (s.i) delete s.i; else s.i = 1; }); }
+function tcUnd(i) { const b = S.blocks[i]; tcEachAnchor(b, s => { if (s.u) delete s.u; else s.u = 1; }); }
+function tcRowH(i) { const b = S.blocks[i]; const g = tcRange(); if (!g) return toast('حدد صفاً أولاً'); const cur = (b.rowhs && b.rowhs[g.r1]) || b.rowh || 100; const v = prompt('ارتفاع الصف % (50 – 250):', cur); if (v == null) return; b.rowhs = b.rowhs || {}; for (let r = g.r1; r <= g.r2; r++) b.rowhs[r] = Math.max(50, Math.min(250, parseInt(v, 10) || 100)); save(); renderAll(); }
 function tcAlign(i, al) { const b = S.blocks[i]; tcEachAnchor(b, s => { if (al === 'center') delete s.al; else s.al = al; }); }
 function tcFill(i, fill) { const b = S.blocks[i]; tcEachAnchor(b, s => { if (fill) s.fill = fill; else delete s.fill; }); }
 
