@@ -66,8 +66,8 @@ async function importPdf(file) {
 }
 function importGroup(parent) {
   const g = customGroup(parent, 'استيراد',
-    '<div class="row"><button class="dark" onclick="$(\'xlLink\').click()">📊 Excel (جزء / ربط)</button><button class="dark" onclick="$(\'impF\').click()">📄 PowerPoint / Word</button><button class="dark" onclick="$(\'impPdf\').click()">📕 PDF</button></div>' +
-    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
+    '<div class="row"><button class="dark" onclick="$(\'xlLink\').click()">📊 Excel (جزء / ربط)</button><button class="dark" onclick="$(\'impF\').click()">📄 PowerPoint / Word</button><button class="dark" onclick="$(\'impPdf\').click()">📕 PDF</button>' +
+    '<button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
   return g;
 }
 function buildCustomBands() {
@@ -116,7 +116,7 @@ function buildCustomBands() {
 }
 
 /* ---------------- editor distribution ---------------- */
-const TAB_FOR = { s1: 'home', sp: 'design' };
+const TAB_FOR = {};
 const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع']];
 let OPENPANEL = null;
 function closePanel() { const pop = $('filepop'); if (OPENPANEL && SEC[OPENPANEL]) $('pagepool').appendChild(SEC[OPENPANEL]); OPENPANEL = null; if (pop) pop.style.display = 'none'; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.remove('on')); }
@@ -148,7 +148,7 @@ function showPageSection() {
   Object.keys(TAB_FOR).forEach(id => { if (SEC[id]) $('band-' + TAB_FOR[id]).appendChild(SEC[id]); });
   const bp = $('band-page'), wp = $('wpbody');
   [...bp.children, ...wp.children].forEach(c => { if (c.dataset && c.dataset.id) $('pagepool').appendChild(c); });
-  const want = pageSecId(SLIDE_KEYS[SEL]);
+  const want = pageSecId(SLIDE_KEYS[SEL]) || (SLIDE_KEYS.length ? null : 's1');
   const d = want && SEC[want];
   if (d) { wp.appendChild(d); d.open = true; $('pagehint').style.display = 'none'; }
   else $('pagehint').style.display = '';
@@ -192,6 +192,7 @@ function slideLabel(sl, i, n) {
 }
 function renderStage(slides) {
   const st = $('stage'); st.innerHTML = '';
+  if (!slides.length) { const e = document.createElement('div'); e.className = 'emptyPg'; e.innerHTML = '<div style="background:#fff;width:min(560px,80%);aspect-ratio:3/4;margin:24px auto;box-shadow:0 2px 12px #0003;display:flex;align-items:center;justify-content:center;text-align:center;color:#888;font-size:15px;padding:30px;direction:rtl;line-height:1.9">تقرير فارغ<br>أضف صفحة من تبويب «إدراج»<br>أو استورد ملف (Excel / PowerPoint / Word / PDF) من «ملف» أو «الرئيسية»</div>'; st.appendChild(e); return; }
   slides.forEach((sl, i) => {
     const wrap = document.createElement('div');
     wrap.className = 'slidewrap'; wrap.id = 'reportpage_' + i;
