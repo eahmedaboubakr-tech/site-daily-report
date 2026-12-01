@@ -106,6 +106,21 @@ input[type=range]{width:100%;height:16px;margin:0}
  .slide{transform:none!important}
  html{zoom:1.3333}
 }
+@media (max-width:820px){
+#rtabs{padding:2px 4px 0}
+#rtabs button{white-space:nowrap;padding:5px 10px;font-size:12px;flex:0 0 auto;max-width:44vw;overflow:hidden;text-overflow:ellipsis}
+main{flex-direction:column!important}
+#thumbs{flex:0 0 auto!important;display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;height:128px;width:100%;border:0!important;padding:4px;gap:2px}
+.thb{flex:0 0 auto;margin:0 3px}
+.thb .thm{width:56px}
+.thb .tht{font-size:9px}
+#stage{flex:1 1 0!important;min-height:0;padding:6px}
+#workpane{flex:0 0 auto;width:100%;max-height:48vh;border:0;border-top:1px solid #d8c9ac}
+#workpane.min #wpbody{display:none}
+#wpbody{padding:6px 10px}
+.row{flex-wrap:wrap}
+header.qab h1{display:none}
+}
 </style>
 </head>
 <body>
@@ -139,9 +154,9 @@ input[type=range]{width:100%;height:16px;margin:0}
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@9.0.2/build/index.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="pageimp.js?v=2"></script>
-<script src="app.js?v=2"></script>
-<script src="ribbon.js?v=2"></script>
+<script src="pageimp.js?v=3"></script>
+<script src="app.js?v=3"></script>
+<script src="ribbon.js?v=3"></script>
 
 <script>try{document.getElementById('verTop').textContent='v'+window.RB_VER;var e=document.getElementById('verNo');if(e)e.textContent=window.RB_VER}catch(e){}</script></body>
 </html>
