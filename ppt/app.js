@@ -1599,9 +1599,24 @@ async function importOffice(file, only) {
   const isWm = q => q.path === wmPath || (wmPath && sigOf[q.path] === sigOf[wmPath]);
   const photoPics = p => { let a = p.pics.filter(q => !isWm(q) && !rep3(q)); if (isP) a = a.filter(q => !q.g || (q.g.w < 0.97 && !(q.g.y < 0.1 && q.g.h < 0.15) && !(q.g.w > 0.8 && q.g.h < 0.1) && q.g.w * q.g.h > 0.01)); if (isP) { a.sort((m, n) => !m.g || !n.g ? 0 : (Math.abs(m.g.y - n.g.y) > 0.06 ? m.g.y - n.g.y : (n.g.x - m.g.x))); } return a; };
   const readPics = async arr => { const out = []; for (const q of arr) { const im = await impBlobImg(z, q.path); if (im) out.push(im); } rep.photos += out.length; return out; };
+  const fbBlocks = []; rep.perSlide = [];
+  const fallbackPage = async (p, i, why) => {
+    const objs = []; let n = 0;
+    const lines = (p.shapes || []).filter(s => s.g || s.ps.length); const H = 1400;
+    for (const s of lines) { const g = s.g || { x: 0.05, y: 0.05 + 0.08 * n, w: 0.9, h: 0.07 }; const o = cvNew('text', 0); const sz = Math.max(16, Math.min(44, Math.round(g.h * H / Math.max(1, s.ps.length) / 1.5))); Object.assign(o, { x: Math.max(0, g.x), y: Math.max(0, g.y), w: Math.min(1, g.w), h: Math.min(1, g.h), text: s.ps.join('\n'), size: sz, align: 'right' }); objs.push(o); n++; }
+    for (const t of (p.tables || [])) { const g = t.g || { x: 0.03, y: 0.2, w: 0.94, h: 0.4 }; const o = cvNew('table', 0); Object.assign(o, { x: g.x, y: g.y, w: g.w, h: g.h, rows: t.rows.length ? t.rows : [['']], size: 22 }); objs.push(o); }
+    const pics = (p.pics || []).filter(q => !isWm(q) && !(q.g && q.g.y < 0.1 && q.g.h < 0.15 && q.g.w > 0.5)); let got = 0, lost = 0;
+    for (const q of pics) { const im = await impBlobImg(z, q.path); if (im) { const g = q.g || { x: 0.1, y: 0.2, w: 0.8, h: 0.5 }; const o = cvNew('photo', 0); Object.assign(o, { x: g.x, y: g.y, w: g.w, h: g.h, img: im, fit: 'contain', r: 0 }); objs.push(o); got++; } else lost++; }
+    if (!objs.length) { rep.perSlide.push('صفحة ' + (i + 1) + ': فارغة في الملف الأصلي (لا نص ولا صور مدعومة)'); return false; }
+    const id = 'b' + Date.now().toString(36) + i; const first = (lines[0] && lines[0].ps[0]) || '';
+    fbBlocks.push({ id, type: 'canvas', title: uniqueName((first || 'صفحة ' + (i + 1)).slice(0, 40)), text: '', cols: [], rows: [], photos: [], scale: 100, chart: { kind: 'line', cum: false }, objs });
+    rep.pages++; rep.photos += got;
+    rep.perSlide.push('صفحة ' + (i + 1) + ': تم استيرادها كصفحة حرة بنفس مواضع العناصر (' + lines.length + ' نص، ' + (p.tables || []).length + ' جدول، ' + got + ' صورة' + (lost ? '، ' + lost + ' صورة بصيغة غير مدعومة (EMF/WMF) لم تظهر' : '') + ')' + (why ? ' - ' + why : ''));
+    return true;
+  };
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i]; say('جاري الاستيراد: الصفحة ' + (i + 1) + ' من ' + pages.length + ' ...'); await new Promise(r => setTimeout(r, 0));
-    if (p.bad) { rep.skipped.push('صفحة ' + (i + 1) + ': ملف الصفحة تالف أو غير مفهوم'); continue; }
+    if (p.bad) { if (!(await fallbackPage(p, i, 'الصفحة تالفة جزئياً'))) rep.skipped.push('صفحة ' + (i + 1) + ': ملف الصفحة تالف أو غير مفهوم'); continue; }
     try {
     // v45: text and tables hidden inside EMF/WMF pictures (e.g. Excel ranges pasted as metafiles)
     const metaGrids = [];
@@ -1619,9 +1634,9 @@ async function importOffice(file, only) {
     const info = impInfo(p.tables);
     // skip the source file's own index/TOC pages: the site builds its TOC automatically
     const headTxt = all.slice(0, 3).map(impNorm).join(' ');
-    if (/فهرس|المحتويات/.test(headTxt)) { rep.skipped.push('صفحة ' + (i + 1) + ': صفحة فهرس من الملف المصدر (الموقع يبني الفهرس تلقائياً)'); LG('صفحة ' + (i + 1) + ': تجاوز فهرس المصدر'); continue; }
+    if (/فهرس|المحتويات/.test(headTxt)) { if (await fallbackPage(p, i, 'فهرس من الملف الأصلي')) { LG('صفحة ' + (i + 1) + ': فهرس المصدر كصفحة حرة'); } else rep.skipped.push('صفحة ' + (i + 1) + ': صفحة فهرس فارغة'); continue; }
     // picture-only page right after the cover: usually the source deck's decorative index/divider
-    if (isP && i === 1 && !all.join('').trim() && !p.tables.length) { rep.skipped.push('صفحة ' + (i + 1) + ': صفحة صور بلا نص بعد الغلاف (فهرس/فاصل من الملف المصدر)'); LG('صفحة ' + (i + 1) + ': تجاوز صفحة بلا نص بعد الغلاف'); continue; }
+    if (isP && i === 1 && !all.join('').trim() && !p.tables.length) { if (await fallbackPage(p, i, 'صفحة صور بعد الغلاف')) { LG('صفحة ' + (i + 1) + ': صفحة صور كصفحة حرة'); } else rep.skipped.push('صفحة ' + (i + 1) + ': صفحة بلا محتوى مدعوم'); continue; }
     if (metaGrids.length) {
       let got = 0;
       metaGrids.forEach(gr => { const ps = parseSheet(gr); if (ps && ps.staff.length + ps.labor.length + ps.equip.length > 0) { SHT.staff = (SHT.staff || []).concat(ps.staff); SHT.labor = (SHT.labor || []).concat(ps.labor); SHT.equip = (SHT.equip || []).concat(ps.equip); got += ps.staff.length + ps.labor.length + ps.equip.length; if (ps.project && !st.project) st.project = ps.project; } });
@@ -1660,13 +1675,13 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
     const asPhotoPage = async (note, strict) => { const lp = strict ? photoPics(p).filter(q => q.g && q.g.w * q.g.h > 0.15) : loosePics(p); const ph = lp.length ? await readPics(lp) : []; if (!ph.length) return false; const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: (lines[0] || '').trim(), text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; if (note) rep.skipped.push('صفحة ' + (i + 1) + ': ' + note); return true; };
     if (/اليد العامله/.test(allN)) { if (p.emb && p.emb.length) continue; if (await asPhotoPage('جدول العمالة موجود في الملف كرابط لملف Excel خارجي أو كصورة، فتم استيراده كصفحة صورة. للحصول على جدول قابل للتعديل ارفع ملف Excel نفسه من زر استيراد الكميات والعمالة', true)) continue; rep.skipped.push('صفحة ' + (i + 1) + ': جدول العمالة رابط لملف Excel خارجي ولا توجد بياناته داخل الملف. ارفع ملف Excel نفسه (استيراد Excel) أو أدخله يدوياً'); continue; }
     const ph = await readPics(photoPics(p)); if (ph.length) { const lines = isP ? p.shapes.slice().sort((a, b) => (a.g ? a.g.y : 0) - (b.g ? b.g.y : 0)).flatMap(s => s.ps) : p.texts; extra.push({ title: lines[0] || '', text: lines.slice(1).join('\n'), photos: ph, scale: 100 }); rep.pages++; LG('صفحة ' + (i + 1) + ': صفحة إضافية (' + ((lines[0] || '').trim() || 'بدون عنوان').slice(0, 40) + ') + ' + ph.length + ' صورة'); }
-    else if (await asPhotoPage('')) { } else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': ' + (p.pics.length ? 'الصور داخل الصفحة صور ديكور أو بصيغة غير مدعومة (مثل EMF/WMF)، ولم يظهر نص قابل للقراءة' : 'لا صور ولا بيانات مفهومة') );
-    } catch (e) { console.warn(e); rep.skipped.push('صفحة ' + (i + 1) + ': تعذرت قراءتها (' + (e && e.message || e) + ')'); }
+    else if (await asPhotoPage('')) { } else if (await fallbackPage(p, i, '')) { } else if (all.length || p.pics.length || p.tables.length) rep.skipped.push('صفحة ' + (i + 1) + ': ' + (p.pics.length ? 'الصور داخل الصفحة صور ديكور أو بصيغة غير مدعومة (مثل EMF/WMF)، ولم يظهر نص قابل للقراءة' : 'لا صور ولا بيانات مفهومة') );
+    } catch (e) { console.warn(e); { let okf = false; try { okf = await fallbackPage(p, i, 'بعد خطأ في القراءة'); } catch (e2) { } if (!okf) rep.skipped.push('صفحة ' + (i + 1) + ': تعذرت قراءتها (' + (e && e.message || e) + ')'); } }
   }
   if (wmPath) { const im = await impBlobImg(z, wmPath); if (im) { const w = wmS(); w.img = im; w.on = true; } }
   if (SHT.labor || SHT.staff || SHT.equip) { if (SHT.labor) mp.labor = SHT.labor; if (SHT.staff) mp.staff = SHT.staff; if (SHT.equip) mp.equip = SHT.equip; mp.grid = null; }
   // v55: imports ADD to the report; they never replace or merge into existing pages
-  if (works.length) S.works = (S.works || []).concat(works); if (supplies.length) S.supplies = (S.supplies || []).concat(supplies); if (extra.length) S.pages = (S.pages || []).concat(extra);
+  if (works.length) S.works = (S.works || []).concat(works); if (supplies.length) S.supplies = (S.supplies || []).concat(supplies); if (extra.length) S.pages = (S.pages || []).concat(extra); if (fbBlocks.length) { S.blocks = S.blocks || []; fbBlocks.forEach(b => S.blocks.push(b)); }
   save(); hCapture(); renderAll(); window.__impRep = rep;
   if (only) {
     const got = { staff: S.manpower.staff, labor: S.manpower.labor, equip: S.manpower.equip, grid: S.manpower.grid, qty: S.qty, works: S.works, sup: S.supplies, pages: S.pages };
@@ -1685,7 +1700,7 @@ const loosePics = p => p.pics.filter(q => !isWm(q) && (!q.g || (q.g.w * q.g.h > 
   const embFiles = only ? [] : []; for (const p of pages) for (const ep of (p.emb || [])) { const f = z.file(ep); if (f && !embFiles.some(x => x.p === ep)) embFiles.push({ p: ep, f }); }
   for (const ef of embFiles.slice(0, 3)) { try { const bl = await ef.f.async('blob'); const cnt = () => ['staff', 'labor', 'equip'].reduce((a, k) => a + ((S.manpower[k] || []).length), 0), n0 = cnt(), fl = new File([bl], 'embedded.xlsx'); await importFile('sheet', fl); if (cnt() === n0 || (S.manpower.staff || []).length + (S.manpower.equip || []).length === 0 && cnt() === n0) await openMapper(fl, 'labor'); rep.tables.push('Excel مدمج داخل الملف (' + ef.p.split('/').pop() + ')'); } catch (e) { console.warn(e); } }
   const msg = 'تم الاستيراد: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة' + (rep.tables.length ? '، جداول: ' + rep.tables.join('، ') : '') + (rep.skipped.length ? ' | لم يُستورد: ' + rep.skipped.length + ' (راجع التقرير)' : '');
-  say((rep.check ? '⚠ تم استرجاع العمالة والكادر والمعدات تلقائياً من أشكال الصفحات. راجع الأسماء والأعداد في القوائم قبل الاعتماد.\n' : '') + (rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err', ['تنزيل سجل الاستيراد (.txt)', downloadImportLog]);
+  say((rep.check ? '⚠ تم استرجاع العمالة والكادر والمعدات تلقائياً من أشكال الصفحات. راجع الأسماء والأعداد في القوائم قبل الاعتماد.\n' : '') + (rep.works + rep.supplies + rep.pages + rep.tables.length ? '✔ تم الاستيراد بنجاح' : '⚠ لم أجد أعمالاً أو توريدات أو جداول قابلة للاستيراد في هذا الملف (تم أخذ بيانات الغلاف فقط إن وجدت)') + '\n' + msg.replace('تم الاستيراد: ', '') + ((rep.perSlide || []).length ? '\n\nصفحات أُعيد بناؤها كما هي:\n' + rep.perSlide.join('\n') : '') + (rep.skipped.length ? '\n\nلم يُستورد:\n' + rep.skipped.join('\n') : '') + '\n\nراجع الأقسام في اللوحة، ويمكنك التراجع بزر "للخلف".', rep.works + rep.supplies + rep.pages + rep.tables.length ? 'ok' : 'err', ['تنزيل سجل الاستيراد (.txt)', downloadImportLog]);
 }
 
 function downloadMapLog() {
@@ -1703,6 +1718,7 @@ function downloadImportLog() {
   L.push('========================================');
   L.push('الملخص: ' + rep.works + ' عمل، ' + rep.supplies + ' توريد، ' + rep.pages + ' صفحة إضافية، ' + rep.photos + ' صورة');
   if (rep.cover) L.push('الغلاف: تم (عنوان/مشروع/تاريخ/شعارات)');
+  (rep.perSlide || []).forEach(x => L.push(x));
   if (rep.tables.length) { L.push('----------------------------------------'); L.push('الجداول المستوردة:'); rep.tables.forEach(t => L.push('  - ' + t)); }
   if (rep.log.length) { L.push('----------------------------------------'); L.push('تفاصيل الصفحات:'); rep.log.forEach(t => L.push('  ' + t)); }
   if (rep.skipped.length) { L.push('----------------------------------------'); L.push('صفحات لم تُستورد (' + rep.skipped.length + '):'); rep.skipped.forEach(t => L.push('  ! ' + t)); }
@@ -1785,21 +1801,4 @@ function marginK() { const m = mgS(), pw = pgW(), ph = pgH(), px = 1 / (ipp() * 
 function cvAttach(slideEl, sl) {
   const bid = sl.cv, A = CVA(), mk = marginK(); let drag = null;
   const els = id => [...slideEl.querySelectorAll('[data-oid="' + id + '"]')];
-  const paint = () => { slideEl.querySelectorAll('.cvh').forEach(h => h.remove()); slideEl.querySelectorAll('[data-oid]').forEach(e => { e.style.outline = ''; e.style.touchAction = ''; }); if (!CVSEL || CVSEL.b !== bid) return; const o = cvObj(bid, CVSEL.id); if (!o) return; const L = els(o.id); if (!L.length) return; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; L.forEach(e => { e.style.outline = '4px dashed #2a7de1'; e.style.touchAction = 'none'; x1 = Math.min(x1, e.offsetLeft); y1 = Math.min(y1, e.offsetTop); x2 = Math.max(x2, e.offsetLeft + e.offsetWidth); y2 = Math.max(y2, e.offsetTop + e.offsetHeight); }); const h = document.createElement('div'); h.className = 'cvh'; h.dataset.handle = o.id; h.style.cssText = 'position:absolute;width:70px;height:70px;background:#2a7de1;border:5px solid #fff;border-radius:50%;z-index:99;touch-action:none;left:' + (x2 - 35) + 'px;top:' + (y2 - 35) + 'px'; slideEl.appendChild(h); };
-  const sc = () => slideEl.getBoundingClientRect().width / pgW();
-  slideEl.addEventListener('pointerdown', ev => {
-    const hd = ev.target.closest('.cvh'), t = ev.target.closest('[data-oid]'); if (ev.target.isContentEditable) return;
-    if (hd) { const o = cvObj(bid, CVSEL.id); drag = { m: 'r', x: ev.clientX, y: ev.clientY, o, w: o.w, h: o.h }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
-    if (t) { const id = t.dataset.oid; const was = CVSEL && CVSEL.b === bid && CVSEL.id === id; CVSEL = { b: bid, id }; paint(); if (!was) { renderEditor(); return; } const o = cvObj(bid, id); drag = { m: 'm', x: ev.clientX, y: ev.clientY, o, ox: o.x, oy: o.y, L: els(id), moved: false }; slideEl.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
-    if (CVSEL && CVSEL.b === bid) { CVSEL = null; paint(); renderEditor(); }
-  });
-  slideEl.addEventListener('pointermove', ev => {
-    if (!drag) return; const k = sc() * mk, dx = (ev.clientX - drag.x) / k, dy = (ev.clientY - drag.y) / k; drag.moved = true;
-    if (drag.m === 'm') { drag.o.x = drag.ox + dx / A.w; drag.o.y = drag.oy + dy / A.h; drag.L.forEach(e => { e.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
-    else { drag.o.w = Math.max(0.03, drag.w + dx / A.w); drag.o.h = Math.max(0.02, drag.h + dy / A.h); const h = slideEl.querySelector('.cvh'); if (h) h.style.transform = 'translate(' + dx * mk + 'px,' + dy * mk + 'px)'; }
-  });
-  const end = () => { if (!drag) return; const d = drag; drag = null; if (d.moved) { save(); renderAll(); } };
-  slideEl.addEventListener('pointerup', end); slideEl.addEventListener('pointercancel', end);
-  slideEl.addEventListener('dblclick', ev => { const t = ev.target.closest('[data-oid]'); if (!t) return; const o = cvObj(bid, t.dataset.oid); if (!o || o.k !== 'text') return; const e = [...slideEl.querySelectorAll('[data-oid="' + o.id + '"]')].find(x => x.classList.contains('t')); if (!e) return; e.contentEditable = 'true'; e.style.outline = '4px solid #2a7de1'; e.focus(); const done = () => { e.removeEventListener('blur', done); o.text = e.innerText.replace(/\n+$/, ''); save(); renderAll(); }; e.addEventListener('blur', done); });
-  paint();
-}
+  const paint = () => { slideEl.querySelectorAll('.cvh').forEach(h => h.remove()); slideEl.querySelectorAll('[data-oid]').forEach(e => { e.style.outline = ''; e.style.touchAction = ''; }); if (!CVSEL || CVSEL.b !== bid) return; const o = cvObj(bid, CVSEL.id); if (!o) return; const L = els(o.id); if (!L.length) return; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9; L.forEach(e => { e.style.outline = '4px dashed #2a7de1'; e.style.touchAction = 'none'; x1 = Math.min(x1, e.offsetLeft); y1 = Math.min(y1, e.offsetTop); x2 = Math.max(x2, e.offsetLeft + e.offsetWidth); y2 = Math.max(y2, e.offsetTop + e.offsetHeight); }); const h = document.createElement('div'); h.className = 'cvh'; h.dataset.handle = o.id; h.style.cssText = 'position:absolute;width:70px;height:70px;background:#2a7de1;border:5px solid #fff;border-radius:50%;z-index:99;touch-action:none;left:' + (x2 - 35) + 'px;t
