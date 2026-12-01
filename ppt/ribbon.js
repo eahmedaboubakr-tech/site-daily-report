@@ -67,7 +67,7 @@ async function importPdf(file) {
 function importGroup(parent) {
   const g = customGroup(parent, 'استيراد',
     '<div class="row"><button class="dark" onclick="$(\'xlLink\').click()">📊 Excel (جزء / ربط)</button><button class="dark" onclick="$(\'impF\').click()">📄 PowerPoint / Word</button><button class="dark" onclick="$(\'impPdf\').click()">📕 PDF</button></div>' +
-    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button title="ترتيب الصفحات" onclick="event.stopPropagation();togglePanel(\'so\')">⇅ ترتيب</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
+    '<div class="row"><button onclick="pasteDlg(\'\')">📋 لصق جدول</button><button onclick="uploadImgTo(SLIDE_KEYS[SEL])">🖼️ رفع صورة للصفحة</button></div>');
   return g;
 }
 function buildCustomBands() {
@@ -117,7 +117,7 @@ function buildCustomBands() {
 
 /* ---------------- editor distribution ---------------- */
 const TAB_FOR = { s1: 'home', sp: 'design' };
-const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع'], ['so', 'ترتيب الصفحات']];
+const FILE_PANELS = [['s6', 'التقارير المحفوظة'], ['s7', 'المستخدمون والصلاحيات'], ['sc', 'المقاولون والموردون'], ['sl1', 'التخصصات والمسميات'], ['sl2', 'المباني والمواقع']];
 let OPENPANEL = null;
 function closePanel() { const pop = $('filepop'); if (OPENPANEL && SEC[OPENPANEL]) $('pagepool').appendChild(SEC[OPENPANEL]); OPENPANEL = null; if (pop) pop.style.display = 'none'; document.querySelectorAll('#band-file .pnlbtn').forEach(b => b.classList.remove('on')); }
 function refreshPanel() { const pop = $('filepop'); if (!pop || !OPENPANEL) return; const d = SEC[OPENPANEL]; if (!d) return closePanel(); const t = pop.querySelector('.pt'); t.textContent = (FILE_PANELS.find(p => p[0] === OPENPANEL) || [0, ''])[1]; pop.querySelector('.pb').appendChild(d); d.open = true; pop.style.top = (($('ribbon') || document.body).getBoundingClientRect().bottom + 6) + 'px'; pop.style.display = 'block'; }
@@ -170,7 +170,7 @@ renderPreview = function () {
   clearTimeout(prevT);
   prevT = setTimeout(() => {
     const slides = buildSlides();
-    buildKeyMap(slides.length);
+    buildKeyMap(slides.length, slides);
     if (SEL >= slides.length) SEL = slides.length - 1;
     if (SEL < 0) SEL = 0;
     renderStage(slides);
@@ -179,17 +179,15 @@ renderPreview = function () {
     updPageNums();
   }, 200);
 };
-function buildKeyMap(n) {
+function buildKeyMap(n, sls) {
   const P = window.GPAGES || {}; SLIDE_KEYS = new Array(n).fill(null);
   Object.keys(P).forEach(k => { const s = P[k][0] - 1, c = P[k][1]; for (let i = s; i < s + c && i < n; i++) SLIDE_KEYS[i] = k; });
-  if (n) SLIDE_KEYS[0] = 'cover';
-  if (tocS().on && n > 1) SLIDE_KEYS[1] = 'toc';
-  if (n) SLIDE_KEYS[n - 1] = 'end';
+  (sls || []).forEach((sl, i) => { if (sl.cover) SLIDE_KEYS[i] = 'cover'; else if (sl.tocPg) SLIDE_KEYS[i] = 'toc'; else if (sl.endPg) SLIDE_KEYS[i] = 'end'; });
 }
 function slideLabel(sl, i, n) {
-  if (i === 0) return 'الغلاف';
-  if (i === n - 1) return 'الخاتمة';
-  if (tocS().on && i === 1) return 'فهرس التقرير';
+  if (sl.cover) return 'الغلاف';
+  if (sl.endPg) return 'الخاتمة';
+  if (sl.tocPg) return 'فهرس التقرير';
   return slideName(sl) || 'صفحة إضافية';
 }
 function renderStage(slides) {
@@ -397,7 +395,6 @@ function ctxPageMenu(ev, i) {
   items.push(['⬇️ استيراد PPTX / Word...', () => $('impF').click()]);
   items.push('-');
   items.push(['➕ إضافة قسم جديد', () => activateTab('insert')]);
-  items.push(['⇅ ترتيب الصفحات', () => togglePanel('so')]);
   ctxMenu(ev, items);
 }
 function ctxObjMenu(ev, oidEl, i) {
