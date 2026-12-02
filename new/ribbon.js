@@ -576,3 +576,5 @@ window.refreshApp = async function () {
   });
   document.body.appendChild(bar);
 })();
+
+(function () { const s = document.createElement('style'); s.textContent = '@media print{#quickbar,#msbar,.cvz,#toast,.toast{display:none!important}}'; document.head.appendChild(s); })();
