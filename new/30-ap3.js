@@ -5,7 +5,7 @@ async function tmplUse() { const t = await DB.get('tmpl'); if (!t) return toast(
 async function tmplReset() { if (!await askConfirm('إرجاع الإعدادات لوضع المصنع (الشعارات، الهوامش، الألوان، الترتيب، التذييل، الفهرس...)؟ بياناتك لن تُحذف، وتُمسح الإعدادات الافتراضية المحفوظة.', 'إرجاع')) return; await DB.set('tmpl', null); const k = { date: S.settings.date, hero: S.settings.hero, heroScale: S.settings.heroScale, project: S.settings.project }; S.settings = Object.assign(blank().settings, k); save(); renderAll(); toast('تم الإرجاع لإعدادات المصنع'); }
 function tmplExport() { saveBlob(new Blob([JSON.stringify(tmplPack())], { type: 'application/json' }), 'daily-report-settings.json'); }
 async function tmplImport(f) { if (!f) return; try { const t = JSON.parse(await f.text()); if (!t || t.kind !== 'daily-report-settings' || !t.settings) return toast('هذا ليس ملف إعدادات صالح'); await DB.set('tmpl', t); if (Array.isArray(t.contractors) && t.contractors.length) { CONTR = Array.from(new Set(CONTR.concat(t.contractors))); saveContr(); } if (t.lists) { ['roles', 'buildings'].forEach(k => { LISTS[k] = Array.from(new Set((LISTS[k] || []).concat((t.lists[k]) || []))); }); saveLists(); } tmplApplyTo(t, !(S.blocks || []).length); save(); renderAll(); toast('تم استيراد الإعدادات وتطبيقها وحفظها كافتراضية'); } catch (e) { toast('تعذر قراءة الملف'); } }
-window.RB_VER = 'N13';
+window.RB_VER = 'N14';
 function organizePages(only, silent) {
   if (!only) { try { relayoutAll(); } catch (e) { } }
   const items = only || (S.pages || []).concat((S.blocks || []).filter(b => b.type === 'photos')); let n = 0;
@@ -353,4 +353,4 @@ function applyMap(add) {
 async function exportDOCX() {
   if (!(await ensureLib('docx'))) return toast('تعذر تحميل مكتبة Word');
   try { await exportDOCX_(); } catch (e) { console.error(e); toast('خطأ أثناء تصدير Word: ' + (e && e.message || e)); }
-    }
+                                                            }
