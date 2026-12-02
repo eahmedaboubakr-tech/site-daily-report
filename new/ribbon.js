@@ -529,6 +529,12 @@ window.MSEL = new Set(); window.MMODE = false;
 /* ---- object shortcuts on free pages: arrows nudge, Delete, Ctrl+C/X/V/D ---- */
 document.addEventListener('keydown', ev => {
   const t = ev.target; if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (typeof CVMULTI !== 'undefined' && CVMULTI && CVMULTI.ids.length > 1) { const k = ev.key, mod = ev.ctrlKey || ev.metaKey, st = ev.shiftKey ? 0.05 : 0.01, dn = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    if (!mod && /^Arrow/.test(k)) { dn(); cvMNudge(k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
+    if (!mod && (k === 'Delete' || k === 'Backspace')) { dn(); cvMDel(); return; }
+    if (mod && k.toLowerCase() === 'd') { dn(); cvMDup(); return; }
+    if (k === 'Escape') { dn(); CVMULTI = null; CVSEL = null; renderAll(); return; } }
+  if (typeof CVSEL !== 'undefined' && CVSEL && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') { if (cvMAll()) { ev.preventDefault(); ev.stopImmediatePropagation(); return; } }
   if (typeof CVSEL === 'undefined' || !CVSEL) return; const o = cvObj(CVSEL.b, CVSEL.id); if (!o) return; const bid = CVSEL.b, id = CVSEL.id, mod = ev.ctrlKey || ev.metaKey, k = ev.key;
   const done = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   if (!mod && /^Arrow/.test(k)) { done(); const st = ev.shiftKey ? 0.05 : 0.01; if (k === 'ArrowLeft') o.x -= st; else if (k === 'ArrowRight') o.x += st; else if (k === 'ArrowUp') o.y -= st; else o.y += st; const b = cvBlk(bid); if (b && o.k === 'photo') b.autoPh = false; save(); renderPreview(); }
@@ -577,4 +583,14 @@ window.refreshApp = async function () {
   document.body.appendChild(bar);
 })();
 
-(function () { const s = document.createElement('style'); s.textContent = '@media print{#quickbar,#msbar,.cvz,#toast,.toast{display:none!important}}'; document.head.appendChild(s); })();
+(function () { const s = document.createElement('style'); s.textContent = '@media print{#quickbar,#msbar,#objbar,.cvz,#toast,.toast{display:none!important}}'; document.head.appendChild(s); })();
+
+/* ---- floating bar for several selected objects ---- */
+(function () {
+  const bar = document.createElement('div'); bar.id = 'objbar';
+  bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:40px;z-index:8000;background:#fff;border:2px solid #e67e22;border-radius:10px;padding:6px;display:none;gap:4px;flex-wrap:wrap;max-width:92vw;justify-content:center;box-shadow:0 2px 10px #0004;direction:rtl;font-size:13px';
+  document.body.appendChild(bar);
+  const B = [['⇤ يسار', "cvMAlign('l')"], ['↔ وسط', "cvMAlign('c')"], ['⇥ يمين', "cvMAlign('r')"], ['⤒ أعلى', "cvMAlign('t')"], ['↕ منتصف', "cvMAlign('m')"], ['⤓ أسفل', "cvMAlign('b')"], ['توزيع أفقي', "cvMDist('h')"], ['توزيع رأسي', "cvMDist('v')"], ['نفس العرض', "cvMSame('w')"], ['نفس الحجم', "cvMSame('s')"], ['⎘ تكرار', 'cvMDup()'], ['🗑 حذف', 'cvMDel()'], ['إلغاء', 'CVMULTI=null;CVSEL=null;renderAll()']];
+  window.cvMBar = function () { const ok = typeof CVMULTI !== 'undefined' && CVMULTI && CVMULTI.ids.length > 1 && cvBlk(CVMULTI.b) && SLIDE_KEYS[SEL] === 'b:' + CVMULTI.b; if (!ok) { if (bar.style.display !== 'none') bar.style.display = 'none'; return; } if (bar.style.display === 'none') { bar.innerHTML = '<b style="width:100%;text-align:center;color:#e67e22">محدد: <span id="objbarN"></span> عناصر (Shift+نقر للإضافة)</b>' + B.map(x => '<button style="padding:4px 8px" onclick="' + x[1] + '">' + x[0] + '</button>').join(''); bar.style.display = 'flex'; } const n = document.getElementById('objbarN'); if (n) n.textContent = CVMULTI.ids.length; };
+  setInterval(cvMBar, 300);
+})();
